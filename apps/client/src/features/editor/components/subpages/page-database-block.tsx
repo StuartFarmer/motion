@@ -238,6 +238,7 @@ export function PageDatabase({
       editable && (
         <AddRecord
           layout={placement}
+          pending={create.isPending}
           create={async (title) => {
             await create.mutateAsync({
               spaceId,
