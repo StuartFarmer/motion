@@ -177,27 +177,28 @@ export function FormulaValue({
     const math = <span dangerouslySetInnerHTML={formula} />;
     return editButton ? editButton(math) : math;
   }
-  const chip = (
-    <span
-      className={styles.formulaError}
-      role="img"
-      aria-label={t("Invalid equation")}
-      tabIndex={editButton ? undefined : 0}
-    >
-      !
-    </span>
-  );
+  const source = <span className={styles.formulaSource}>{value}</span>;
   return (
-    <Tooltip
-      label={formula}
-      multiline
-      maw="min(24rem, 90vw)"
-      style={{ overflowWrap: "anywhere" }}
-      events={{ hover: true, focus: true, touch: false }}
-      withArrow
-    >
-      {editButton ? editButton(chip) : chip}
-    </Tooltip>
+    <span className={styles.invalidFormula}>
+      {editButton ? editButton(source) : source}
+      <Tooltip
+        label={formula}
+        multiline
+        maw="min(24rem, 90vw)"
+        style={{ overflowWrap: "anywhere" }}
+        events={{ hover: true, focus: true, touch: false }}
+        withArrow
+      >
+        <span
+          className={styles.formulaError}
+          role="img"
+          aria-label={t("Invalid equation")}
+          tabIndex={0}
+        >
+          !
+        </span>
+      </Tooltip>
+    </span>
   );
 }
 

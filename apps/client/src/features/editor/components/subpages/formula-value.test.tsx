@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 it.each(["editable", "read-only"])(
-  "explains a malformed %s formula and clears the chip after correction",
+  "keeps the malformed %s source visible with a separate error chip",
   async (mode) => {
     const onEdit = vi.fn();
     const editButton =
@@ -40,27 +40,32 @@ it.each(["editable", "read-only"])(
         <FormulaValue value={value} editButton={editButton} />
       </MantineProvider>
     );
-    const { container, rerender } = render(view("\\broken"));
+    const value = "\\broken\n  <b>source</b>";
+    const { container, rerender } = render(view(value));
+    const source = screen.getByText(value, { normalizer: (text) => text });
+    expect(source.textContent).toBe(value);
     const chip = screen.getByRole("img", { name: "Invalid equation" });
-    const target = editButton ? screen.getByRole("button") : chip;
     expect(chip.closest("[title]")).toBeNull();
-    expect(target.tabIndex).toBe(0);
+    expect(chip.closest("button")).toBeNull();
+    expect(chip.tabIndex).toBe(0);
     if (editButton) {
-      expect(chip.hasAttribute("tabindex")).toBe(false);
-      fireEvent.mouseEnter(target);
+      fireEvent.mouseEnter(chip);
     } else {
       fireEvent.keyDown(document.body, { key: "Tab" });
-      act(() => target.focus());
+      act(() => chip.focus());
     }
     const tip = await screen.findByRole("tooltip");
     expect(tip.textContent).toMatch(
       /Undefined control sequence: \\broken at position 1/,
     );
     if (editButton) {
-      fireEvent.click(target);
+      fireEvent.click(chip);
+      expect(onEdit).not.toHaveBeenCalled();
+      fireEvent.click(source);
       expect(onEdit).toHaveBeenCalledOnce();
     }
     rerender(view("x^2"));
+    expect(source.isConnected).toBe(false);
     expect(container.querySelector(".katex")).toBeTruthy();
     expect(screen.queryByRole("img", { name: "Invalid equation" })).toBeNull();
     expect(screen.queryByRole("tooltip")).toBeNull();
