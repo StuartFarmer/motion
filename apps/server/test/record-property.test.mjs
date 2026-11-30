@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   acceptsPropertyValue,
   acceptsDefinition,
-  convertChoiceValue,
+  convertPropertyValue,
   pageField,
   propertyKinds,
 } from '../../../packages/editor-ext/src/lib/subpages/record-property.ts';
@@ -92,7 +92,7 @@ test('settings belong to their atom and plain definitions work without settings'
 });
 
 test('switching between choice cardinalities preserves each selection', () => {
-  assert.deepEqual(convertChoiceValue('status', 'multi-select', 'Red'), [
+  assert.deepEqual(convertPropertyValue('status', 'multi-select', 'Red'), [
     'Red',
   ]);
   const target = { kind: 'select', options: ['Red', 'Green'] };
@@ -100,9 +100,46 @@ test('switching between choice cardinalities preserves each selection', () => {
     assert.equal(
       acceptsPropertyValue(
         target,
-        convertChoiceValue('multi-select', 'select', values),
+        convertPropertyValue('multi-select', 'select', values),
       ),
       values.length <= 1,
     );
   }
+});
+
+test('Text and Number convert only whole, representable decimal values', () => {
+  const number = { kind: 'number', options: [] };
+  for (const [text, expected] of [
+    ['0', 0],
+    ['  +0012.50 ', 12.5],
+    ['-.25', -0.25],
+    ['3e-7', 3e-7],
+  ]) {
+    assert.equal(convertPropertyValue('text', 'number', text), expected);
+    assert.equal(
+      convertPropertyValue('number', 'text', expected),
+      String(expected),
+    );
+  }
+  for (const text of [
+    '',
+    ' ',
+    '12 CHF',
+    '0x10',
+    '1,000',
+    'Infinity',
+    '1e500',
+    '1e-500',
+    '9007199254740993',
+    '.1234567890123456789',
+  ])
+    assert.equal(
+      acceptsPropertyValue(
+        number,
+        convertPropertyValue('text', 'number', text),
+      ),
+      false,
+      text,
+    );
+  assert.equal(convertPropertyValue('text', 'number', null), null);
 });

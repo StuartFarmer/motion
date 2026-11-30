@@ -28,10 +28,10 @@ import { InjectKysely } from 'nestjs-kysely';
 import { sql } from 'kysely';
 import {
   acceptsDefinition,
-  acceptsPropertyValue,
+  changePropertyKind,
   isChoiceProperty,
   newChoices,
-  convertChoiceValue,
+  convertPropertyValue,
   pageTitleProperty,
   propertyKinds,
   type PropertyKind,
@@ -42,10 +42,13 @@ import {
 import { PageRepo } from '@docmost/db/repos/page/page.repo';
 import {
   validateDatabaseValue,
-  validateWorkspaceMembers,
+  columnAcceptsValues,
 } from './services/database-value';
 import { PagePermissionRepo } from '@docmost/db/repos/page/page-permission.repo';
-import { KyselyDB } from '@docmost/db/types/kysely.types';
+import {
+  KyselyDB,
+  type KyselyTransaction,
+} from '@docmost/db/types/kysely.types';
 import { User } from '@docmost/db/types/entity.types';
 import { PageAccessService } from './page-access/page-access.service';
 import { AuthUser } from '../../common/decorators/auth-user.decorator';
@@ -80,6 +83,41 @@ class CellDto extends PropertyDto {
   @Allow() value: unknown;
   @Allow() previous: unknown;
   @IsOptional() @IsBoolean() addChoices?: boolean;
+}
+
+function cellScope(pageId: string, blockId: string, id: string) {
+  return sql`database_id = ${pageId} AND block_id = ${blockId} AND property_id = ${id}`;
+}
+
+function columnValues(
+  trx: KyselyTransaction,
+  scope: ReturnType<typeof cellScope>,
+) {
+  return sql<{
+    value: PropertyValue;
+  }>`SELECT DISTINCT value FROM team_database_cells WHERE ${scope}`.execute(
+    trx,
+  );
+}
+
+async function storedProperty(
+  trx: KyselyTransaction,
+  pageId: string,
+  blockId: string,
+  id: string,
+  revision: number | undefined,
+  edit: boolean,
+) {
+  const {
+    rows: [property],
+  } =
+    await sql<RecordProperty>`SELECT id, name, kind, options, settings, revision FROM team_database_properties
+    WHERE database_id = ${pageId} AND block_id = ${blockId} AND id = ${id} ${edit ? sql`FOR UPDATE` : sql`FOR SHARE`}`.execute(
+      trx,
+    );
+  if (!property || property.revision !== revision)
+    throw new ConflictException('Column changed. Reopen its settings');
+  return property;
 }
 
 @UseGuards(JwtAuthGuard)
@@ -155,6 +193,44 @@ export class TeamDatabaseController {
     };
   }
 
+  @Post('type-options')
+  @HttpCode(200)
+  @OAuthScope('read')
+  async typeOptions(@Body() dto: PropertyDto, @AuthUser() user: User) {
+    const parent = await this.authorize(dto.pageId, user, true);
+    const blockId = dto.blockId?.toLowerCase() ?? parent.id;
+    if (dto.id.toLowerCase() === blockId) return { kinds: ['text'] };
+    return this.db.transaction().execute(async (trx) => {
+      const property = await storedProperty(
+        trx,
+        parent.id,
+        blockId,
+        dto.id,
+        dto.revision,
+        false,
+      );
+      const { rows } = await columnValues(
+        trx,
+        cellScope(parent.id, blockId, dto.id),
+      );
+      const kinds: PropertyKind[] = [];
+      for (const kind of propertyKinds) {
+        if (
+          kind === property.kind ||
+          (await columnAcceptsValues(
+            trx,
+            parent.workspaceId,
+            property.kind,
+            changePropertyKind(property, kind),
+            rows,
+          ))
+        )
+          kinds.push(kind);
+      }
+      return { kinds };
+    });
+  }
+
   @Post('save-property')
   @HttpCode(200)
   @OAuthScope('write')
@@ -198,15 +274,14 @@ export class TeamDatabaseController {
         );
         return;
       }
-      const {
-        rows: [old],
-      } =
-        await sql<RecordProperty>`SELECT id, name, kind, options, settings, revision FROM team_database_properties
-        WHERE database_id = ${parent.id} AND block_id = ${blockId} AND id = ${id} FOR UPDATE`.execute(
-          trx,
-        );
-      if (!old || old.revision !== dto.revision)
-        throw new ConflictException('Column changed. Reopen its settings');
+      const old = await storedProperty(
+        trx,
+        parent.id,
+        blockId,
+        id,
+        dto.revision,
+        true,
+      );
       const settings: PropertySettings =
         dto.settings === undefined
           ? old.kind === dto.kind
@@ -223,50 +298,38 @@ export class TeamDatabaseController {
         old.options.some((option) => !options.includes(option)) ||
         (dto.kind === 'person' && settings?.personLimit === 1)
       ) {
-        const { rows } = await sql<{
-          value: PropertyValue;
-        }>`SELECT DISTINCT value FROM team_database_cells
-          WHERE database_id = ${parent.id} AND block_id = ${blockId} AND property_id = ${id}`.execute(
-          trx,
-        );
+        const scope = cellScope(parent.id, blockId, id);
+        const { rows } = await columnValues(trx, scope);
         if (
-          rows.some(
-            ({ value }) =>
-              !acceptsPropertyValue(
-                definition,
-                convertChoiceValue(old.kind, dto.kind, value),
-              ),
-          )
+          !(await columnAcceptsValues(
+            trx,
+            parent.workspaceId,
+            old.kind,
+            definition,
+            rows,
+          ))
         ) {
           throw new ConflictException(
             'Existing cells do not fit this definition. Clear or update those cells first',
           );
         }
-        if (dto.kind === 'person' && old.kind !== 'person') {
-          const ids = [
-            ...new Set(
-              rows.flatMap((row) =>
-                Array.isArray(row.value) ? row.value : [],
-              ),
-            ),
-          ];
-          await validateWorkspaceMembers(trx, parent.workspaceId, ids);
-        }
-        if (
-          old.kind !== dto.kind &&
-          isChoiceProperty(old.kind) &&
-          isChoiceProperty(dto.kind)
-        ) {
-          const scope = sql`database_id = ${parent.id} AND block_id = ${blockId} AND property_id = ${id}`;
-          if (dto.kind === 'multi-select')
-            await sql`UPDATE team_database_cells SET value = jsonb_build_array(value) WHERE ${scope}`.execute(
-              trx,
-            );
-          else if (old.kind === 'multi-select') {
-            await sql`DELETE FROM team_database_cells WHERE ${scope} AND value = '[]'::jsonb`.execute(
-              trx,
-            );
-            await sql`UPDATE team_database_cells SET value = value->0 WHERE ${scope}`.execute(
+        if (old.kind !== dto.kind) {
+          const changes = rows.flatMap(({ value }) => {
+            const replacement = convertPropertyValue(old.kind, dto.kind, value);
+            return isDeepStrictEqual(value, replacement)
+              ? []
+              : [{ original: value, replacement }];
+          });
+          if (changes.length) {
+            // Converted nulls represent empty cells, which have no stored row.
+            await sql`WITH changes AS (
+              SELECT * FROM jsonb_to_recordset(${JSON.stringify(changes)}::text::jsonb) AS x(original jsonb, replacement jsonb)
+            ), cleared AS (
+              DELETE FROM team_database_cells USING changes
+              WHERE ${scope} AND value = original AND replacement IS NULL
+            )
+            UPDATE team_database_cells SET value = replacement FROM changes
+            WHERE ${scope} AND value = original AND replacement IS NOT NULL`.execute(
               trx,
             );
           }

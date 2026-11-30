@@ -173,11 +173,35 @@ export function newChoices(
   );
 }
 
-export function convertChoiceValue(
+// Compare decimal values without losing significant digits to JavaScript number rounding.
+function decimalKey(text: string): string | undefined {
+  const match = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(text);
+  if (!match || (!match[2] && !match[3])) return undefined;
+  const fraction = match[3] ?? '';
+  const digits = (match[2] + fraction).replace(/^0+/, '');
+  if (!digits) return '0';
+  const exponent = Number(match[4] ?? 0) + digits.length - fraction.length;
+  return (
+    (match[1] === '-' ? '-' : '') + digits.replace(/0+$/, '') + 'e' + exponent
+  );
+}
+
+export function convertPropertyValue(
   from: PropertyKind,
   to: PropertyKind,
   value: PropertyValue,
 ): PropertyValue {
+  if (from === 'number' && to === 'text' && typeof value === 'number')
+    return String(value);
+  if (from === 'text' && to === 'number' && typeof value === 'string') {
+    const text = value.trim();
+    const number = Number(text);
+    if (
+      Number.isFinite(number) &&
+      decimalKey(text) === decimalKey(String(number))
+    )
+      return number;
+  }
   if (!isChoiceProperty(from) || !isChoiceProperty(to)) return value;
   if (to === 'multi-select' && typeof value === 'string') return [value];
   if (to !== 'multi-select' && Array.isArray(value) && value.length <= 1)

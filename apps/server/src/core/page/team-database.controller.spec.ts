@@ -153,6 +153,91 @@ const url = process.env.TEAM_DATABASE_TEST_DATABASE_URL;
           'in_review',
           'next_step',
         ]);
+        const identity = { pageId, id: state.id, revision: state.revision + 2 };
+        const choices = await controller.typeOptions(identity, user);
+        expect(choices.kinds.includes('select')).toBe(false);
+        await controller.setCell(
+          {
+            ...identity,
+            recordId: record.id,
+            previous: ['in_review', 'next_step'],
+            value: [],
+          },
+          user,
+        );
+        expect(
+          (await controller.typeOptions(identity, user)).kinds.includes(
+            'select',
+          ),
+        ).toBe(true);
+        await controller.save({ ...change, ...identity, kind: 'select' }, user);
+        expect((await read()).cells).toEqual([]);
+
+        await controller.save(
+          { pageId, name: 'Budget', kind: 'text', options: [] },
+          user,
+        );
+        const budget = (await read()).properties.find(
+          (p) => p.name === 'Budget',
+        )!;
+        const budgetId = { pageId, id: budget.id, revision: budget.revision };
+        const numberIsAvailable = async () =>
+          (await controller.typeOptions(budgetId, user)).kinds.includes(
+            'number',
+          );
+        const saveNumber = () =>
+          controller.save(
+            { ...budgetId, name: budget.name, options: [], kind: 'number' },
+            user,
+          );
+        const setBudget = (
+          recordId: string,
+          previous: string | null,
+          value: string,
+        ) =>
+          controller.setCell({ ...budgetId, recordId, previous, value }, user);
+        expect(await numberIsAvailable()).toBe(true);
+        await setBudget(record.id, null, ' +012.50 ');
+        expect(await numberIsAvailable()).toBe(true);
+        const other = await pages.insertPage(
+          { ...parent, parentPageId: pageId },
+          db,
+        );
+        await setBudget(other.id, null, 'pending');
+        await db
+          .updateTable('pages')
+          .set({ deletedAt: new Date() })
+          .where('id', '=', other.id)
+          .execute();
+        expect((await read()).cells.map((c) => c.value)).toEqual([' +012.50 ']);
+        expect(await numberIsAvailable()).toBe(false);
+        await expect(saveNumber()).rejects.toThrow(/Existing cells/);
+        expect((await read()).cells[0].value).toBe(' +012.50 ');
+        await db
+          .updateTable('pages')
+          .set({ deletedAt: null })
+          .where('id', '=', other.id)
+          .execute();
+        await setBudget(other.id, 'pending', '0');
+        expect(await numberIsAvailable()).toBe(true);
+        await saveNumber();
+        const budgetValues = async () =>
+          (await read()).cells.map((cell) => cell.value).sort();
+        expect(await budgetValues()).toEqual([0, 12.5]);
+        await expect(controller.typeOptions(budgetId, user)).rejects.toThrow(
+          /Column changed/,
+        );
+        await controller.save(
+          {
+            ...budgetId,
+            revision: budgetId.revision + 1,
+            name: budget.name,
+            options: [],
+            kind: 'text',
+          },
+          user,
+        );
+        expect(await budgetValues()).toEqual(['0', '12.5']);
       } finally {
         await db.destroy();
       }
