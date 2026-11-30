@@ -373,6 +373,7 @@ export interface Pages {
   icon: string | null;
   id: Generated<string>;
   isBase: Generated<boolean>;
+  teamDatabaseId: string | null;
   recordStatus: Generated<string>;
   baseSchemaVersion: Generated<number>;
   isLocked: Generated<boolean>;

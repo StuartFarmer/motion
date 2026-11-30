@@ -589,6 +589,7 @@ export class PageController {
       pageId,
       user.id,
       spaceCanEdit,
+      dto.blockId,
     );
   }
 

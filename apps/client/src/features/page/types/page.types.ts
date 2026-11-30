@@ -18,6 +18,7 @@ export interface IPage {
   workspaceId: string;
   isLocked: boolean;
   isBase: boolean;
+  teamDatabaseId?: string | null;
   recordStatus?: RecordStatus;
   lastUpdatedById: string | null;
   createdAt: Date;
@@ -79,6 +80,7 @@ export interface ICopyPageToSpace {
 }
 
 export interface SidebarPagesParams {
+  blockId?: string;
   spaceId?: string;
   pageId?: string;
   cursor?: string;

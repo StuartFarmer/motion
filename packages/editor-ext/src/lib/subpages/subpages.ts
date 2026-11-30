@@ -1,3 +1,4 @@
+import { v4 as uuid, validate as isUuid } from "uuid";
 import { mergeAttributes, Node } from "@tiptap/core";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 
@@ -10,6 +11,8 @@ export type SubpagesSortBy = "default" | "title-asc" | "recent";
 
 export interface SubpagesAttributes {
   layout?: "table" | "board";
+  groupBy?: string;
+  databaseId?: string;
   sortBy?: SubpagesSortBy;
   heading?: string;
   hideHeading?: boolean;
@@ -42,6 +45,19 @@ export const Subpages = Node.create<SubpagesOptions>({
           return layout === "table" || layout === "board" ? layout : null;
         },
         renderHTML: ({ layout }) => layout ? { "data-layout": layout } : {},
+      },
+      databaseId: {
+        default: null,
+        parseHTML: (element) => {
+          const id = element.getAttribute("data-database-id");
+          return isUuid(id) ? id : null;
+        },
+        renderHTML: ({ databaseId }) => databaseId ? { "data-database-id": databaseId } : {},
+      },
+      groupBy: {
+        default: null,
+        parseHTML: (element) => element.getAttribute("data-group-by"),
+        renderHTML: ({ groupBy }) => groupBy ? { "data-group-by": groupBy } : {},
       },
       sortBy: {
         default: "default",
@@ -100,7 +116,9 @@ export const Subpages = Node.create<SubpagesOptions>({
         ({ commands }) => {
           return commands.insertContent({
             type: this.name,
-            attrs: attributes,
+            attrs: attributes?.layout
+              ? { ...attributes, databaseId: attributes.databaseId ?? uuid() }
+              : attributes,
           });
         },
     };

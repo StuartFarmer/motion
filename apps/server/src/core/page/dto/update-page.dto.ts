@@ -14,7 +14,9 @@ import { Transform } from 'class-transformer';
 
 export type ContentOperation = 'append' | 'prepend' | 'replace';
 
-export class UpdatePageDto extends PartialType(OmitType(CreatePageDto, ['initialCell'] as const)) {
+export class UpdatePageDto extends PartialType(
+  OmitType(CreatePageDto, ['initialCell', 'teamDatabaseId'] as const),
+) {
   @IsString()
   pageId: string;
 

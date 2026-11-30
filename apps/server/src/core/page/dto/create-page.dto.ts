@@ -21,6 +21,7 @@ export class InitialDatabaseCellDto {
 }
 
 export class CreatePageDto {
+  @IsOptional() @IsUUID() teamDatabaseId?: string;
   @IsOptional()
   @IsObject()
   @ValidateNested()

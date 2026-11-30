@@ -405,7 +405,7 @@ const CommandGroups: SlashMenuGroupedItemsType = {
     },
     {
       title: "Team database",
-      description: "Show this page’s child pages as database records",
+      description: "Create an empty database with its own records and properties",
       searchTerms: ["database", "records", "table"],
       icon: IconTable,
       command: ({ editor, range }) =>
@@ -413,7 +413,7 @@ const CommandGroups: SlashMenuGroupedItemsType = {
     },
     {
       title: "Team board",
-      description: "Group this page’s child pages by status",
+      description: "Create an empty database with a board view",
       searchTerms: ["kanban", "board", "cards", "status"],
       icon: IconLayoutKanban,
       command: ({ editor, range }) =>
