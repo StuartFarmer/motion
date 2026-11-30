@@ -247,6 +247,7 @@
   color: var(--lane-color);
   font-size: var(--mantine-font-size-xs);
   margin: 0 2px 5px;
+  min-height: 22px;
 }
 .statusTag,
 .cardMove {
@@ -324,16 +325,87 @@
   background: var(--mantine-color-blue-light);
   pointer-events: none;
 }
+.laneAdd,
+.draftSubmit {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.laneAdd {
+  margin-inline-start: auto;
+}
+@media (hover: hover) {
+  .laneAdd {
+    opacity: 0;
+  }
+  .board section:hover .laneAdd,
+  .board section:focus-within .laneAdd {
+    opacity: 1;
+  }
+}
 .newPage {
-  min-height: 32px;
+  min-height: 36px;
   width: 100%;
-  padding: 4px 8px;
+  padding: 6px 9px;
   color: var(--lane-color);
-  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--lane-color) 16%, transparent);
+  border-radius: 7px;
   text-align: start;
 }
-.newPage:hover {
-  background: color-mix(in srgb, var(--lane-color) 10%, transparent);
+.newPage:hover,
+.laneAdd:hover {
+  background: color-mix(in srgb, var(--lane-color) 8%, transparent);
+}
+.draftForm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px;
+  color: var(--mantine-color-dimmed);
+  background: var(--mantine-color-body);
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--lane-color, var(--mantine-primary-color-filled)) 24%,
+      var(--mantine-color-default-border)
+    );
+  border-radius: 7px;
+  box-shadow: 0 1px 2px light-dark(#0001, #0004);
+}
+.draftForm > svg {
+  flex: none;
+}
+.draftForm input {
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: var(--mantine-font-size-sm);
+}
+.draftForm input:focus {
+  outline: none;
+}
+.draftForm:focus-within {
+  border-color: var(--lane-color, var(--mantine-primary-color-filled));
+}
+.draftSubmit:hover {
+  background: var(--mantine-color-default-hover);
+}
+.draftForm:has(input:placeholder-shown) .draftSubmit {
+  visibility: hidden;
 }
 
 .newHeader {

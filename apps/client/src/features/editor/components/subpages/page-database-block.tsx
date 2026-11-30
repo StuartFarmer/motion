@@ -15,7 +15,7 @@ import {
   type NodeViewProps,
 } from "@tiptap/react";
 import { useAtomValue } from "jotai";
-import { useContext, useRef, useState } from "react";
+import { useContext, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
 import { pageEditorBindingAtom } from "@/features/editor/atoms/editor-atoms";
@@ -49,6 +49,8 @@ import {
   type PropertyValue,
 } from "@docmost/editor-ext";
 import { DatabaseBoard } from "./database-board";
+import { movedValue, type LaneValue } from "./board-groups";
+import { NewRecordForm } from "./new-record-form";
 
 type Layout = "table" | "board";
 export default function PageDatabaseBlock({
@@ -83,80 +85,6 @@ export default function PageDatabaseBlock({
   );
 }
 
-function AddRecord({
-  create,
-  pending,
-  layout,
-}: {
-  layout: Layout;
-  create: (title: string) => Promise<unknown>;
-  pending: boolean;
-}) {
-  const { t } = useTranslation();
-  const [title, setTitle] = useState("");
-  const [opened, setOpened] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  function close() {
-    setOpened(false);
-    setTitle("");
-    requestAnimationFrame(() => trigger.current?.focus());
-  }
-  if (!opened)
-    return (
-      <button
-        type="button"
-        ref={trigger}
-        className={layout === "board" ? styles.newPage : styles.newButton}
-        onClick={() => {
-          setOpened(true);
-        }}
-      >
-        <IconPlus size={15} aria-hidden="true" />
-        {t(layout === "board" ? "New page" : "New")}
-      </button>
-    );
-  return (
-    <form
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && !pending) {
-          event.stopPropagation();
-          close();
-        }
-      }}
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (!title.trim() || pending) return;
-        try {
-          await create(title.trim());
-          close();
-        } catch {
-          // The page creation mutation displays the error. Preserve the draft.
-        }
-      }}
-    >
-      <Group gap="xs" wrap="nowrap">
-        <TextInput
-          size="xs"
-          autoFocus
-          placeholder={t("Record title")}
-          aria-label={t("Record title")}
-          value={title}
-          disabled={pending}
-          onChange={(event) => setTitle(event.currentTarget.value)}
-        />
-        <Button
-          type="submit"
-          size="xs"
-          variant="light"
-          disabled={!title.trim() || pending}
-        >
-          {t("Add")}
-        </Button>
-      </Group>
-    </form>
-  );
-}
-
 export function PageDatabase({
   pageId,
   spaceId,
@@ -179,6 +107,16 @@ export function PageDatabase({
   const client = useQueryClient();
   const [preview, setPreview] = useState<Layout | null>(null);
   const layout = preview ?? defaultLayout;
+  const formId = useId();
+  const failedDrafts = useRef<
+    { view: string; lane: LaneValue; title: string }[]
+  >([]);
+  const [draft, setDraft] = useState<{
+    initialTitle: string;
+    lane: LaneValue;
+    view: string;
+    trigger: HTMLButtonElement;
+  } | null>(null);
   const rename = useUpdatePageMutation();
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
@@ -233,37 +171,63 @@ export function PageDatabase({
     );
   }
 
-  function addRecord(value: PropertyValue = null, placement: Layout = layout) {
-    return (
-      editable && (
-        <AddRecord
-          layout={placement}
-          pending={create.isPending}
-          create={async (title) => {
-            await create.mutateAsync({
-              spaceId,
-              parentPageId: pageId,
-              title,
-              ...(blockId !== pageId && { teamDatabaseId: blockId }),
-              ...(layout === "board" &&
-              group &&
-              group.id !== blockId &&
-              value !== null
-                ? {
-                    initialCell: {
-                      id: group.id,
-                      revision: group.revision,
-                      value,
-                    },
-                  }
-                : {}),
-            });
-            await refresh();
-          }}
-        />
-      )
+  const viewKey =
+    layout === "board" && group
+      ? JSON.stringify([layout, group.id, group.revision])
+      : layout;
+  const activeDraft = editable && draft?.view === viewKey ? draft : null;
+  function openDraft(lane: LaneValue, trigger: HTMLButtonElement) {
+    if (activeDraft && activeDraft.lane === lane) {
+      trigger.ownerDocument
+        .getElementById(formId)
+        ?.querySelector("input")
+        ?.focus();
+      return;
+    }
+    setEditingTitle(null);
+    const failed = failedDrafts.current.findIndex(
+      (entry) => entry.view === viewKey && entry.lane === lane,
     );
+    const initialTitle =
+      failed >= 0 ? failedDrafts.current.splice(failed, 1)[0].title : "";
+    setDraft({ lane, view: viewKey, trigger, initialTitle });
   }
+
+  const draftForm = activeDraft && (
+    <NewRecordForm
+      id={formId}
+      trigger={activeDraft.trigger}
+      initialTitle={activeDraft.initialTitle}
+      finish={async (title) => {
+        setDraft((current) => (current === activeDraft ? null : current));
+        if (!title) return;
+        const value =
+          layout === "board" && group && group.id !== blockId
+            ? movedValue(group, null, null, activeDraft.lane)
+            : null;
+        try {
+          await create.mutateAsync({
+            spaceId,
+            parentPageId: pageId,
+            title,
+            ...(blockId !== pageId && { teamDatabaseId: blockId }),
+            ...(value !== null && {
+              initialCell: { id: group.id, revision: group.revision, value },
+            }),
+          });
+        } catch {
+          // The mutation reports the error. Restore the name when this lane is reopened.
+          failedDrafts.current.push({
+            view: viewKey,
+            lane: activeDraft.lane,
+            title,
+          });
+          return;
+        }
+        await refresh();
+      }}
+    />
+  );
 
   if (query.isError) {
     return (
@@ -362,9 +326,20 @@ export function PageDatabase({
               </Popover.Dropdown>
             </Popover>
           )}
-          {(layout === "table" || group?.id === blockId) &&
+          {editable &&
             query.isSuccess &&
-            addRecord(null, "table")}
+            (layout === "table" || group?.id === blockId) && (
+              <button
+                type="button"
+                className={styles.newButton}
+                aria-expanded={!!activeDraft}
+                aria-controls={activeDraft ? formId : undefined}
+                onClick={(event) => openDraft(null, event.currentTarget)}
+              >
+                <IconPlus size={15} aria-hidden="true" />
+                {t("New")}
+              </button>
+            )}
         </Group>
       </div>
       {query.isPending ? (
@@ -488,6 +463,12 @@ export function PageDatabase({
                     {editable && <Table.Td />}
                   </Table.Tr>
                 ))}
+                {draftForm && (
+                  <Table.Tr>
+                    <Table.Td>{draftForm}</Table.Td>
+                    <Table.Td colSpan={properties.length + 1} />
+                  </Table.Tr>
+                )}
               </Table.Tbody>
             </Table>
           </div>
@@ -525,7 +506,10 @@ export function PageDatabase({
           recordLink={recordLink}
           properties={properties}
           cellValue={cellValue}
-          addRecord={group?.id === blockId ? () => null : addRecord}
+          openDraft={editable && group?.id !== blockId ? openDraft : undefined}
+          draftLane={activeDraft?.lane}
+          formId={formId}
+          draftForm={draftForm}
         />
       )}
     </Stack>

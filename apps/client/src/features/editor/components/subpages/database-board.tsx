@@ -1,7 +1,7 @@
 import { Paper, Text, VisuallyHidden } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
-import { IconArrowsLeftRight } from "@tabler/icons-react";
-import { useState, type ReactNode } from "react";
+import { IconArrowsLeftRight, IconPlus } from "@tabler/icons-react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PropertyValue, RecordProperty } from "@docmost/editor-ext";
 import type { IPage } from "@/features/page/types/page.types";
@@ -31,7 +31,10 @@ type BoardProps = {
   recordLink: (record: IPage) => ReactNode;
   properties: RecordProperty[];
   cellValue: (recordId: string, propertyId: string) => PropertyValue;
-  addRecord: (value: PropertyValue) => ReactNode;
+  openDraft?: (lane: LaneValue, trigger: HTMLButtonElement) => void;
+  draftLane?: LaneValue;
+  formId: string;
+  draftForm: ReactNode;
 };
 
 export function DatabaseBoard({
@@ -44,7 +47,10 @@ export function DatabaseBoard({
   recordLink,
   properties,
   cellValue,
-  addRecord,
+  openDraft,
+  draftLane,
+  formId,
+  draftForm,
 }: BoardProps) {
   const { t } = useTranslation();
   const [drag, setDrag] = useState<(Move & { over?: LaneValue }) | null>(null);
@@ -103,6 +109,13 @@ export function DatabaseBoard({
       )}
       <div className={styles.board}>
         {lanes.map((lane, index) => {
+          const adding = lane === draftLane;
+          const addButtonProps = {
+            "aria-expanded": adding,
+            "aria-controls": adding ? formId : undefined,
+            onClick: (event: MouseEvent<HTMLButtonElement>) =>
+              openDraft(lane, event.currentTarget),
+          };
           const over = drag != null && drag.over === lane;
           const rows = buckets.get(lane) ?? [];
           const cards = over
@@ -155,7 +168,19 @@ export function DatabaseBoard({
             >
               <div className={styles.laneHeader}>
                 <span className={styles.statusTag}>{label(lane)}</span>
-                <span>{rows.length}</span>
+                <span>{rows.length + (adding ? 1 : 0)}</span>
+                {openDraft && (
+                  <button
+                    type="button"
+                    className={styles.laneAdd}
+                    aria-label={t("Add page to {{lane}}", {
+                      lane: label(lane),
+                    })}
+                    {...addButtonProps}
+                  >
+                    <IconPlus size={16} aria-hidden="true" />
+                  </button>
+                )}
               </div>
               {cards.map((record) => {
                 if (over && record.id === drag.record.id)
@@ -241,7 +266,17 @@ export function DatabaseBoard({
                   </Paper>
                 );
               })}
-              {addRecord(group ? movedValue(group, null, null, lane) : null)}
+              {adding && draftForm}
+              {openDraft && (
+                <button
+                  type="button"
+                  className={styles.newPage}
+                  {...addButtonProps}
+                >
+                  <IconPlus size={15} aria-hidden="true" />
+                  {t("New page")}
+                </button>
+              )}
             </section>
           );
         })}
