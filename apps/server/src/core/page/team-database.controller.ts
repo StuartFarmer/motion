@@ -27,6 +27,7 @@ import { sql } from 'kysely';
 import {
   acceptsPropertyValue,
   isChoiceProperty,
+  pageTitleProperty,
   propertyKinds,
   type PropertyKind,
   type RecordProperty,
@@ -96,7 +97,9 @@ export class TeamDatabaseController {
       SELECT id, name, kind, options, revision FROM team_database_properties
       WHERE database_id = ${parent.id} ORDER BY created_at, id
     `.execute(this.db);
-    if (!properties.length) return { properties, cells: [] };
+    const titleProperty = properties.find((p) => p.id === parent.id) ?? pageTitleProperty(parent.id);
+    const columns = properties.filter((p) => p.id !== parent.id);
+    if (!columns.length) return { titleProperty, properties: columns, cells: [] };
     const { rows: cells } = await sql<{
       recordId: string;
       propertyId: string;
@@ -107,7 +110,7 @@ export class TeamDatabaseController {
       WHERE c.database_id = ${parent.id} AND pages.space_id = ${parent.spaceId}
         AND pages.deleted_at IS NULL AND ${this.permissions.canUserAccessPageExpression(user.id)}
     `.execute(this.db);
-    return { properties, cells };
+    return { titleProperty, properties: columns, cells };
   }
 
   @Post('save-property')
@@ -117,7 +120,7 @@ export class TeamDatabaseController {
     const parent = await this.authorize(dto.pageId, user, true);
     const name = dto.name.trim();
     const options = dto.options.map((item) => item.trim());
-    if (!name || ['title', 'status'].includes(name.toLowerCase()))
+    if (!name)
       throw new BadRequestException('Choose a different column name');
     const hasOptions = options.length > 0;
     if (
@@ -137,6 +140,11 @@ export class TeamDatabaseController {
       });
       if (!current || current.deletedAt || current.spaceId !== parent.spaceId)
         throw new NotFoundException();
+      if (id === parent.id && dto.kind !== 'text')
+        throw new BadRequestException('The page title is a text column');
+      // Materialize the default name under the parent lock so concurrent renames and inserts share the unique index.
+      await sql`INSERT INTO team_database_properties (database_id, id, name, kind)
+        VALUES (${parent.id}, ${parent.id}, 'Name', 'text') ON CONFLICT (database_id, id) DO NOTHING`.execute(trx);
       const duplicate = await sql`SELECT 1 FROM team_database_properties
         WHERE database_id = ${parent.id} AND lower(name) = lower(${name}) AND id <> ${id}`.execute(
         trx,
@@ -191,6 +199,7 @@ export class TeamDatabaseController {
   @OAuthScope('write')
   async remove(@Body() dto: PropertyDto, @AuthUser() user: User) {
     await this.authorize(dto.pageId, user, true);
+    if (dto.id === dto.pageId) throw new BadRequestException('The page title column is required');
     const { rows } = await sql`DELETE FROM team_database_properties
       WHERE database_id = ${dto.pageId} AND id = ${dto.id} AND revision = ${dto.revision} RETURNING id`.execute(
       this.db,
@@ -204,6 +213,7 @@ export class TeamDatabaseController {
   @OAuthScope('write')
   async setCell(@Body() dto: CellDto, @AuthUser() user: User) {
     const parent = await this.authorize(dto.pageId, user, true);
+    if (dto.id === parent.id) throw new BadRequestException('Edit the record page title instead');
     const record = await this.authorize(dto.recordId, user, true);
     if (record.parentPageId !== parent.id || record.spaceId !== parent.spaceId)
       throw new NotFoundException();

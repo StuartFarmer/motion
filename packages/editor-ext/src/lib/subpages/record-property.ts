@@ -18,6 +18,14 @@ export type RecordProperty = {
   revision: number;
 };
 
+// Property IDs are scoped to a database. Old boards use this property until a group is chosen.
+export const legacyStatusPropertyId = 'f29b1742-7f81-4477-a2ae-c10beeff03dd';
+
+// The database ID identifies its page-title column. Its values always live on the child pages.
+export function pageTitleProperty(databaseId: string): RecordProperty {
+  return { id: databaseId, name: 'Name', kind: 'text', options: [], revision: 1 };
+}
+
 export function isChoiceProperty(kind: PropertyKind) {
   return kind === 'select' || kind === 'multi-select';
 }

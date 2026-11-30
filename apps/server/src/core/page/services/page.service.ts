@@ -59,7 +59,7 @@ import {
   INTERNAL_LINK_REGEX,
   extractPageSlugId,
 } from '../../../integrations/export/utils';
-import { markdownToHtml } from '@docmost/editor-ext';
+import { acceptsPropertyValue, markdownToHtml, type RecordProperty } from '@docmost/editor-ext';
 import { WatcherService } from '../../watcher/watcher.service';
 import { sql } from 'kysely';
 import { TransclusionService } from '../transclusion/transclusion.service';
@@ -127,12 +127,19 @@ export class PageService {
     trx?: KyselyTransaction,
     isBase: boolean = false,
   ): Promise<Page> {
+    const cell = createPageDto.initialCell;
+    if (cell && !trx) {
+      return this.db.transaction().execute((transaction) =>
+        this.create(userId, workspaceId, createPageDto, transaction, isBase),
+      );
+    }
     let parentPageId = undefined;
 
     // check if parent page exists
     if (createPageDto.parentPageId) {
       const parentPage = await this.pageRepo.findById(
         createPageDto.parentPageId,
+        { trx, withLock: !!cell },
       );
 
       if (
@@ -144,6 +151,17 @@ export class PageService {
       }
 
       parentPageId = parentPage.id;
+    }
+
+    if (cell) {
+      if (!parentPageId || cell.id === parentPageId)
+        throw new BadRequestException('Choose a database property');
+      const { rows: [property] } = await sql<RecordProperty>`SELECT kind, options, revision
+        FROM team_database_properties WHERE database_id = ${parentPageId} AND id = ${cell.id} FOR SHARE`.execute(trx);
+      if (!property || property.revision !== cell.revision)
+        throw new ConflictException('Column changed. Refresh the board');
+      if (cell.value === null || !acceptsPropertyValue(property, cell.value))
+        throw new BadRequestException('Invalid value for this column');
     }
 
     let content = undefined;
@@ -180,6 +198,11 @@ export class PageService {
       textContent,
       ydoc,
     }, trx);
+
+    if (cell) {
+      await sql`INSERT INTO team_database_cells (database_id, property_id, record_id, value)
+        VALUES (${parentPageId}, ${cell.id}, ${page.id}, ${JSON.stringify(cell.value)}::text::jsonb)`.execute(trx);
+    }
 
     if (trx) {
       // Add the watcher inside the caller's transaction so the async worker

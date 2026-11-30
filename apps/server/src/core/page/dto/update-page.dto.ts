@@ -1,4 +1,4 @@
-import { PartialType } from '@nestjs/mapped-types';
+import { OmitType, PartialType } from '@nestjs/mapped-types';
 import { CreatePageDto, ContentFormat } from './create-page.dto';
 import {
   IsIn,
@@ -14,7 +14,7 @@ import { Transform } from 'class-transformer';
 
 export type ContentOperation = 'append' | 'prepend' | 'replace';
 
-export class UpdatePageDto extends PartialType(CreatePageDto) {
+export class UpdatePageDto extends PartialType(OmitType(CreatePageDto, ['initialCell'] as const)) {
   @IsString()
   pageId: string;
 

@@ -1,16 +1,32 @@
 import {
-  IsBoolean,
+  Allow,
+  IsInt,
+  IsObject,
+  Min,
+  ValidateNested,
   IsIn,
   IsOptional,
   IsString,
   IsUUID,
   ValidateIf,
 } from 'class-validator';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 
 export type ContentFormat = 'json' | 'markdown' | 'html';
 
+export class InitialDatabaseCellDto {
+  @IsUUID() id: string;
+  @IsInt() @Min(1) revision: number;
+  @Allow() value: unknown;
+}
+
 export class CreatePageDto {
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => InitialDatabaseCellDto)
+  initialCell?: InitialDatabaseCellDto;
+
   @IsOptional()
   @IsString()
   title?: string;
