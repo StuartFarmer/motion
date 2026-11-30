@@ -1,4 +1,4 @@
-import { NativeSelect, Select, Text } from "@mantine/core";
+import { NativeSelect, Select, Text, Tooltip } from "@mantine/core";
 import {
   acceptsText,
   formatNumber,
@@ -6,7 +6,7 @@ import {
   type NumberSettings,
   type TextPropertyKind,
 } from "@docmost/editor-ext";
-import { useEffect, useRef } from "react";
+import { useMemo, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import katex from "katex";
 import "katex/contrib/mhchem";
@@ -156,23 +156,49 @@ export function NumberPropertyValue({
   );
 }
 
-function FormulaValue({ value }: { value: string }) {
-  const container = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const target = container.current;
-    if (!target) return;
+export function FormulaValue({
+  value,
+  editButton,
+}: {
+  value: string;
+  editButton?: (content: ReactElement) => ReactElement;
+}) {
+  const { t } = useTranslation();
+  const formula = useMemo(() => {
     try {
-      katex.render(value, target, {
-        throwOnError: false,
-        trust: false,
-        maxSize: 20,
-      });
-    } catch {
-      // Deeply nested expressions can exceed the renderer's stack.
-      target.textContent = value;
+      return {
+        __html: katex.renderToString(value, { trust: false, maxSize: 20 }),
+      };
+    } catch (error) {
+      return String(error);
     }
   }, [value]);
-  return <span ref={container} />;
+  if (typeof formula !== "string") {
+    const math = <span dangerouslySetInnerHTML={formula} />;
+    return editButton ? editButton(math) : math;
+  }
+  const chip = (
+    <span
+      className={styles.formulaError}
+      role="img"
+      aria-label={t("Invalid equation")}
+      tabIndex={editButton ? undefined : 0}
+    >
+      !
+    </span>
+  );
+  return (
+    <Tooltip
+      label={formula}
+      multiline
+      maw="min(24rem, 90vw)"
+      style={{ overflowWrap: "anywhere" }}
+      events={{ hover: true, focus: true, touch: false }}
+      withArrow
+    >
+      {editButton ? editButton(chip) : chip}
+    </Tooltip>
+  );
 }
 
 export function TextPropertyValue({

@@ -10,10 +10,11 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import {
   acceptsPropertyValue,
+  acceptsText,
   acceptsDefinition,
   changePropertyKind,
   type PropertyDefinition,
@@ -58,6 +59,7 @@ import {
 } from "./property-choice";
 import { DatePropertyInput, DatePropertySettings } from "./property-date";
 import {
+  FormulaValue,
   NumberPropertyValue,
   NumberPropertySettings,
   TextPropertyValue,
@@ -680,19 +682,21 @@ export function PropertyCell({
         </button>
       </div>
     );
-  return editable ? (
+  if (!editable) return <Text size="sm">{formatted}</Text>;
+  const editButton = (content: ReactElement) => (
     <UnstyledButton
       aria-label={label}
-      title={label}
+      title={property.kind === "formula" ? undefined : label}
       w="100%"
       mih={28}
       onClick={() => setEditing(true)}
     >
-      {formatted}
+      {content}
     </UnstyledButton>
-  ) : (
-    <Text size="sm">{formatted}</Text>
   );
+  if (property.kind === "formula" && acceptsText("formula", value))
+    return <FormulaValue value={value} editButton={editButton} />;
+  return editButton(formatted);
 }
 
 function CellEditor({

@@ -453,3 +453,17 @@
     opacity: 1;
   }
 }
+
+.formulaError {
+  display: inline-grid;
+  place-items: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--mantine-color-red-light-color);
+  background: var(--mantine-color-red-light);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 700;
+  line-height: 1;
+}
