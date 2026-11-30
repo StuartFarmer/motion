@@ -93,6 +93,7 @@ it("creates one page, moves its card, and reads its new status in a fresh table"
   });
 
   const table = openDatabase();
+  fireEvent.click(await screen.findByRole("button", { name: "New" }));
   fireEvent.change(await screen.findByLabelText("Record title"), {
     target: { value: "Draft" },
   });
@@ -119,7 +120,18 @@ it("creates one page, moves its card, and reads its new status in a fresh table"
     },
   };
   fireEvent.dragStart(card, { dataTransfer });
-  fireEvent.drop(screen.getByRole("region", { name: "Done" }), {
+  const target = screen.getByRole("region", { name: "Done" });
+  fireEvent.dragOver(target, { dataTransfer });
+  expect(target.getAttribute("data-over")).toBe("true");
+  expect(within(target).getByText("Draft").getAttribute("aria-hidden")).toBe(
+    "true",
+  );
+  fireEvent.dragEnd(card);
+  expect(target.hasAttribute("data-over")).toBe(false);
+  expect(api.update).not.toHaveBeenCalled();
+  fireEvent.dragStart(card, { dataTransfer });
+  fireEvent.dragOver(target, { dataTransfer });
+  fireEvent.drop(target, {
     dataTransfer,
   });
   await waitFor(() =>
