@@ -207,7 +207,7 @@ export function PageDatabase({
       editable &&
       record.canEdit &&
       !move.isPending &&
-      record.recordStatus !== status
+      (record.recordStatus ?? "todo") !== status
     ) {
       move.mutate({ id: record.id, status });
     }
@@ -362,7 +362,7 @@ export function PageDatabase({
                     </Table.Th>
                   ))}
                   {editable && (
-                    <Table.Th>
+                    <Table.Th data-add-column>
                       <PropertyHeader pageId={pageId} refresh={refresh} />
                     </Table.Th>
                   )}

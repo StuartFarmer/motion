@@ -12,7 +12,7 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   acceptsPropertyValue,
@@ -99,45 +99,117 @@ export function PropertyHeader({ pageId, property, refresh }: HeaderProps) {
   const [session, setSession] = useState<{ property?: RecordProperty } | null>(
     null,
   );
+  const [name, setName] = useState("");
+  const formId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const title = property ? t("Edit column") : t("Add column");
+  const adding = !!session && !property;
+  function close() {
+    setSession((open) => (open === session ? null : open));
+    requestAnimationFrame(() => trigger.current?.focus());
+  }
   return (
     <Popover
       opened={!!session}
-      onChange={(open) => setSession(open ? { property } : null)}
-      position={property ? "bottom-start" : "bottom-end"}
+      onDismiss={() => setSession(null)}
+      closeOnEscape={!adding}
+      position="bottom-start"
       offset={2}
       withinPortal
       width="min(320px, calc(100vw - 24px))"
-      trapFocus
-      returnFocus
+      trapFocus={!adding}
+      returnFocus={!adding}
       shadow="md"
     >
       <Popover.Target>
-        <button
-          type="button"
-          className={styles.columnHead}
-          title={title}
-          aria-label={property?.name ?? title}
-          aria-expanded={!!session}
-          onClick={() => setSession(session ? null : { property })}
-        >
-          {property ? (
-            <>
-              <PropertyIcon kind={property.kind} />
-              {property.name}
-            </>
+        <div>
+          {adding ? (
+            <div className={styles.newHeader}>
+              <IconPlus size={16} aria-hidden="true" />
+              <input
+                aria-label={t("Column name")}
+                placeholder={t("Type property name…")}
+                form={formId}
+                ref={input}
+                autoFocus
+                required
+                maxLength={80}
+                value={name}
+                onChange={(event) => setName(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    close();
+                  }
+                  if (
+                    event.key === "ArrowDown" ||
+                    (event.key === "Tab" && !event.shiftKey)
+                  ) {
+                    event.preventDefault();
+                    panel.current?.querySelector("button")?.focus();
+                  }
+                }}
+              />
+            </div>
           ) : (
-            <IconPlus size={17} aria-hidden="true" />
+            <button
+              ref={trigger}
+              type="button"
+              className={styles.columnHead}
+              title={title}
+              aria-label={property?.name ?? title}
+              aria-haspopup="dialog"
+              aria-expanded={!!session}
+              onClick={() => {
+                setName(property?.name ?? "");
+                setSession(session ? null : { property });
+              }}
+            >
+              {property ? (
+                <>
+                  <PropertyIcon kind={property.kind} />
+                  {property.name}
+                </>
+              ) : (
+                <IconPlus size={17} aria-hidden="true" />
+              )}
+            </button>
           )}
-        </button>
+        </div>
       </Popover.Target>
-      <Popover.Dropdown className={styles.propertyPanel} aria-label={title}>
+      <Popover.Dropdown
+        ref={panel}
+        className={styles.propertyPanel}
+        aria-labelledby={undefined}
+        aria-label={title}
+        onKeyDown={(event) => {
+          if (adding && event.key === "Escape") {
+            event.stopPropagation();
+            close();
+          }
+          if (
+            adding &&
+            event.shiftKey &&
+            event.key === "Tab" &&
+            event.target === panel.current?.querySelector("button")
+          ) {
+            event.preventDefault();
+            input.current?.focus();
+          }
+        }}
+      >
         {session && (
           <PropertySettings
             pageId={pageId}
             property={session.property}
             refresh={refresh}
-            close={() => setSession((open) => (open === session ? null : open))}
+            close={close}
+            formId={formId}
+            name={name}
+            setName={setName}
           />
         )}
       </Popover.Dropdown>
@@ -150,9 +222,16 @@ function PropertySettings({
   property,
   refresh,
   close,
-}: HeaderProps & { close: () => void }) {
+  formId,
+  name,
+  setName,
+}: HeaderProps & {
+  close: () => void;
+  formId: string;
+  name: string;
+  setName: (name: string) => void;
+}) {
   const { t } = useTranslation();
-  const [name, setName] = useState(property?.name ?? "");
   const [kind, setKind] = useState<PropertyKind>(property?.kind ?? "text");
   const [choices, setChoices] = useState(property?.options.join("\n") ?? "");
   const [pane, setPane] = useState<"main" | "types" | "choices" | "delete">(
@@ -165,18 +244,19 @@ function PropertySettings({
     property.kind !== kind ||
     (isChoiceProperty(kind) && choices !== property.options.join("\n"));
   const save = useMutation({
-    mutationFn: (remove: boolean) => {
+    mutationFn: (next: PropertyKind | "delete") => {
       const identity = {
         pageId,
         id: property?.id,
         revision: property?.revision,
       };
-      if (remove) return api.post("/team-databases/remove-property", identity);
+      if (next === "delete")
+        return api.post("/team-databases/remove-property", identity);
       return api.post("/team-databases/save-property", {
         ...identity,
         name: name.trim(),
-        kind,
-        options: isChoiceProperty(kind)
+        kind: next,
+        options: isChoiceProperty(next)
           ? choices
               .split("\n")
               .map((s) => s.trim())
@@ -191,24 +271,27 @@ function PropertySettings({
   });
   return (
     <form
+      id={formId}
       onSubmit={(event) => {
         event.preventDefault();
         if (dirty && name.trim() && !save.isPending && pane !== "delete")
-          save.mutate(false);
+          save.mutate(kind);
       }}
     >
       <Stack gap="xs">
-        <TextInput
-          aria-label={t("Column name")}
-          placeholder={t("Type property name…")}
-          leftSection={<PropertyIcon kind={kind} />}
-          data-autofocus
-          maxLength={80}
-          required
-          autoFocus
-          value={name}
-          onChange={(event) => setName(event.currentTarget.value)}
-        />
+        {property && (
+          <TextInput
+            aria-label={t("Column name")}
+            placeholder={t("Type property name…")}
+            leftSection={<PropertyIcon kind={kind} />}
+            data-autofocus
+            maxLength={80}
+            required
+            autoFocus
+            value={name}
+            onChange={(event) => setName(event.currentTarget.value)}
+          />
+        )}
         {property && pane !== "delete" && (
           <div className={styles.menuActions}>
             <button
@@ -250,10 +333,13 @@ function PropertySettings({
                 <button
                   key={value}
                   type="button"
+                  disabled={save.isPending}
                   aria-pressed={kind === value}
                   className={styles.typeOption}
                   onClick={() => {
                     setKind(value);
+                    if (!property && !isChoiceProperty(value) && name.trim())
+                      save.mutate(value);
                     if (property) {
                       setPane(isChoiceProperty(value) ? "choices" : "main");
                       changeTypeButton.current?.focus();
@@ -313,7 +399,7 @@ function PropertySettings({
               type="button"
               color="red"
               disabled={save.isPending}
-              onClick={() => save.mutate(true)}
+              onClick={() => save.mutate("delete")}
             >
               {t("Delete")}
             </Button>

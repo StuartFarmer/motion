@@ -41,6 +41,11 @@ vi.mock("react-i18next", () => ({
 }));
 
 beforeAll(() => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
   window.matchMedia ??= (media) => ({
     media,
     matches: false,
@@ -215,7 +220,7 @@ it("adds a select column with its choices to an existing database", async () => 
   openDatabase();
   fireEvent.click(await screen.findByRole("button", { name: "Add column" }));
   const dialog = within(await screen.findByRole("dialog"));
-  fireEvent.change(dialog.getByLabelText("Column name"), {
+  fireEvent.change(screen.getByLabelText("Column name"), {
     target: { value: "Priority" },
   });
   fireEvent.click(dialog.getByRole("button", { name: "Select" }));
@@ -260,6 +265,32 @@ it("changes a column type from its header while retaining the column identity", 
       ...column,
       pageId: "parent",
       kind: "number",
+    }),
+  );
+});
+
+it("creates a Number column directly from the inline name and type picker", async () => {
+  api.list.mockResolvedValue({ pages: [] });
+  api.post.mockResolvedValue({});
+  openDatabase();
+  fireEvent.click(await screen.findByRole("button", { name: "Add column" }));
+  const input = within(screen.getByRole("table")).getByRole("textbox", {
+    name: "Column name",
+  });
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Add column" }),
+  );
+  fireEvent.change(input, { target: { value: "Budget" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Number" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(api.post).toHaveBeenCalledWith(
+    "/team-databases/save-property",
+    expect.objectContaining({
+      pageId: "parent",
+      name: "Budget",
+      kind: "number",
+      options: [],
     }),
   );
 });
