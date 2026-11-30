@@ -39,8 +39,8 @@ vi.mock("@/features/page/queries/page-query", () => ({
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, vars?: { title: string }) =>
-      key.replace("{{title}}", vars?.title ?? ""),
+    t: (key: string, vars?: Record<string, string>) =>
+      key.replace(/{{(\w+)}}/g, (_, name) => vars?.[name] ?? ""),
   }),
 }));
 
@@ -449,4 +449,104 @@ it("creates a card with its typed group value in the same request", async () => 
       initialCell: { id: "tags", revision: 2, value: ["Swiss"] },
     }),
   );
+});
+
+it("saves a named draft once when switching lanes and leaves the next input focused", async () => {
+  api.list.mockResolvedValue({ pages: [] });
+  api.properties.mockResolvedValue({
+    properties: [
+      {
+        id: "stage",
+        kind: "select",
+        name: "Stage",
+        revision: 1,
+        options: ["Accepted", "Applied"],
+      },
+    ],
+    cells: [],
+  });
+  let finishSave: () => void;
+  api.create.mockReturnValue(
+    new Promise<void>((resolve) => {
+      finishSave = resolve;
+    }),
+  );
+  openDatabase(true, "funding", "stage");
+  fireEvent.click(await screen.findByRole("button", { name: "Board" }));
+  const accepted = within(
+    await screen.findByRole("region", { name: "Accepted" }),
+  );
+  const applied = within(screen.getByRole("region", { name: "Applied" }));
+  const firstTrigger = accepted.getByRole("button", { name: "New page" });
+  fireEvent.click(firstTrigger);
+  const first = accepted.getByRole("textbox", { name: "Record title" });
+  expect(document.activeElement).toBe(first);
+  expect(first.closest("form").nextElementSibling).toBe(firstTrigger);
+  expect(accepted.getByText("1")).toBeTruthy();
+  fireEvent.change(first, { target: { value: "  Microsoft for Startups  " } });
+  fireEvent.click(first);
+  fireEvent.click(
+    accepted.getByRole("button", { name: "Add page to Accepted" }),
+  );
+  expect(document.activeElement).toBe(first);
+  expect(api.create).not.toHaveBeenCalled();
+
+  const nextTrigger = applied.getByRole("button", {
+    name: "Add page to Applied",
+  });
+  fireEvent.click(nextTrigger);
+  const second = applied.getByRole("textbox", { name: "Record title" });
+  expect(screen.getAllByLabelText("Record title")).toHaveLength(1);
+  expect(document.activeElement).toBe(second);
+  expect(api.create).toHaveBeenCalledTimes(1);
+  expect(api.create).toHaveBeenCalledWith({
+    parentPageId: "parent",
+    spaceId: "space",
+    teamDatabaseId: "funding",
+    title: "Microsoft for Startups",
+    initialCell: { id: "stage", revision: 1, value: "Accepted" },
+  });
+  finishSave();
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  expect(document.activeElement).toBe(second);
+  fireEvent.change(second, { target: { value: "Discard this" } });
+  fireEvent.keyDown(second, { key: "Escape" });
+  expect(document.activeElement).toBe(nextTrigger);
+  expect(screen.queryByLabelText("Record title")).toBeNull();
+  expect(api.create).toHaveBeenCalledTimes(1);
+});
+
+it("dismisses a blank draft and restores a failed click-away save for retry", async () => {
+  api.list.mockResolvedValue({ pages: [] });
+  api.create
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce({});
+  openDatabase();
+  const add = await screen.findByRole("button", { name: "New" });
+  fireEvent.click(add);
+  const first = within(screen.getByRole("table")).getByRole("textbox", {
+    name: "Record title",
+  });
+  fireEvent.change(first, { target: { value: "   " } });
+  fireEvent.click(document.body);
+  expect(screen.queryByLabelText("Record title")).toBeNull();
+  expect(api.create).not.toHaveBeenCalled();
+
+  fireEvent.click(add);
+  fireEvent.change(screen.getByLabelText("Record title"), {
+    target: { value: "Grant" },
+  });
+  fireEvent.click(document.body);
+  expect(screen.queryByLabelText("Record title")).toBeNull();
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  fireEvent.click(add);
+  const retry = screen.getByRole<HTMLInputElement>("textbox", {
+    name: "Record title",
+  });
+  expect(retry.value).toBe("Grant");
+  fireEvent.submit(retry.form);
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  expect(api.create).toHaveBeenCalledTimes(2);
+  expect(api.create.mock.calls[1]).toEqual(api.create.mock.calls[0]);
+  expect(document.activeElement).toBe(add);
 });
