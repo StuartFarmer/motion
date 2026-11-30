@@ -9,7 +9,7 @@ import {
   TextInput,
   UnstyledButton,
 } from "@mantine/core";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -298,6 +298,30 @@ function PropertySettings({
   );
   const changeTypeButton = useRef<HTMLButtonElement>(null);
   const isTitle = property?.id === blockId;
+  const typeOptions = useQuery({
+    queryKey: [
+      "team-database-type-options",
+      pageId,
+      blockId,
+      property?.id,
+      property?.revision,
+    ],
+    queryFn: async () =>
+      (
+        await api.post<{ kinds: PropertyKind[] }>(
+          "/team-databases/type-options",
+          {
+            pageId,
+            blockId,
+            id: property?.id,
+            revision: property?.revision,
+          },
+        )
+      ).data.kinds,
+    enabled: !!property && !isTitle && pane === "types",
+    staleTime: 0,
+    retry: false,
+  });
   const dirty =
     !property ||
     name.trim() !== property.name ||
@@ -394,11 +418,21 @@ function PropertySettings({
                 <button
                   key={value}
                   type="button"
-                  disabled={save.isPending}
+                  disabled={
+                    save.isPending ||
+                    (!!property &&
+                      value !== property.kind &&
+                      (typeOptions.isFetching ||
+                        typeOptions.isError ||
+                        !typeOptions.data?.includes(value)))
+                  }
                   aria-pressed={kind === value}
                   className={styles.typeOption}
                   onClick={() => {
-                    const next = changePropertyKind(definition, value);
+                    const next =
+                      value === kind
+                        ? definition
+                        : changePropertyKind(property ?? definition, value);
                     setDefinition(next);
                     if (!property && !isChoiceProperty(value) && name.trim())
                       save.mutate(next);
@@ -413,6 +447,33 @@ function PropertySettings({
                 </button>
               ))}
             </div>
+            {property && typeOptions.isFetching && (
+              <Text size="xs" c="dimmed" role="status">
+                {t("Checking column values…")}
+              </Text>
+            )}
+            {property && typeOptions.isError && (
+              <Text size="xs" role="alert">
+                {errorText(
+                  typeOptions.error,
+                  t("Could not check column values"),
+                )}{" "}
+                <button
+                  type="button"
+                  className={styles.action}
+                  onClick={() => typeOptions.refetch()}
+                >
+                  {t("Retry")}
+                </button>
+              </Text>
+            )}
+            {property &&
+              typeOptions.isSuccess &&
+              typeOptions.data.length < propertyKinds.length && (
+                <Text size="xs" c="dimmed">
+                  {t("Dimmed types cannot hold every value in this column.")}
+                </Text>
+              )}
           </div>
         )}
         {!isTitle && pane !== "delete" && (!property || pane === "main") && (

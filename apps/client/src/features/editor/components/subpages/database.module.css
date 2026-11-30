@@ -20,7 +20,7 @@
 }
 .columnHead:hover,
 .columnHead[aria-expanded="true"],
-.typeOption:hover,
+.typeOption:hover:enabled,
 .typeOption[aria-pressed="true"] {
   background: var(--mantine-color-default-hover);
 }
@@ -50,6 +50,13 @@
   border-radius: 5px;
   font-size: var(--mantine-font-size-sm);
   text-align: start;
+}
+.typeOption:disabled {
+  color: var(--mantine-color-disabled-color);
+  cursor: not-allowed;
+}
+.typeOption:disabled svg {
+  color: inherit;
 }
 
 /* Scope the grid above the rich-text editor's document table rules. */

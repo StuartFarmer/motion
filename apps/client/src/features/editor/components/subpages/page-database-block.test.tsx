@@ -302,13 +302,29 @@ it("changes a column type from its header while retaining the column identity", 
   };
   api.list.mockResolvedValue({ pages: [] });
   api.properties.mockResolvedValue({ properties: [column], cells: [] });
-  api.post.mockResolvedValue({});
+  api.post
+    .mockResolvedValueOnce({ data: { kinds: ["text", "number"] } })
+    .mockResolvedValue({});
   openDatabase();
   fireEvent.click(await screen.findByRole("button", { name: "Budget" }));
   const panel = within(await screen.findByRole("dialog"));
   expect(panel.queryByRole("button", { name: "Number" })).toBeNull();
   fireEvent.click(panel.getByRole("button", { name: /Change type/ }));
-  fireEvent.click(panel.getByRole("button", { name: "Number" }));
+  const number = panel.getByRole<HTMLButtonElement>("button", {
+    name: "Number",
+  });
+  await waitFor(() => expect(number.disabled).toBe(false));
+  expect(api.post).toHaveBeenCalledWith("/team-databases/type-options", {
+    pageId: "parent",
+    blockId: "parent",
+    id: column.id,
+    revision: column.revision,
+  });
+  const date = panel.getByRole<HTMLButtonElement>("button", { name: "Date" });
+  expect(date.disabled).toBe(true);
+  fireEvent.click(date);
+  expect(panel.queryByRole("button", { name: "Save column" })).toBeNull();
+  fireEvent.click(number);
   fireEvent.click(panel.getByRole("button", { name: "Save column" }));
   await waitFor(() =>
     expect(api.post).toHaveBeenCalledWith("/team-databases/save-property", {
