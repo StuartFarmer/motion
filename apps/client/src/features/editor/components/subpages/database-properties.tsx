@@ -12,7 +12,7 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   acceptsPropertyValue,
@@ -25,6 +25,9 @@ import {
 import {
   IconAlignLeft,
   IconCalendar,
+  IconChevronRight,
+  IconSwitchHorizontal,
+  IconTrash,
   IconCheckbox,
   IconChevronDown,
   IconHash,
@@ -134,7 +137,7 @@ export function PropertyHeader({ pageId, property, refresh }: HeaderProps) {
             pageId={pageId}
             property={session.property}
             refresh={refresh}
-            close={() => setSession(null)}
+            close={() => setSession((open) => (open === session ? null : open))}
           />
         )}
       </Popover.Dropdown>
@@ -152,7 +155,15 @@ function PropertySettings({
   const [name, setName] = useState(property?.name ?? "");
   const [kind, setKind] = useState<PropertyKind>(property?.kind ?? "text");
   const [choices, setChoices] = useState(property?.options.join("\n") ?? "");
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pane, setPane] = useState<"main" | "types" | "choices" | "delete">(
+    property ? "main" : "types",
+  );
+  const changeTypeButton = useRef<HTMLButtonElement>(null);
+  const dirty =
+    !property ||
+    name.trim() !== property.name ||
+    property.kind !== kind ||
+    (isChoiceProperty(kind) && choices !== property.options.join("\n"));
   const save = useMutation({
     mutationFn: (remove: boolean) => {
       const identity = {
@@ -182,7 +193,8 @@ function PropertySettings({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (!save.isPending) save.mutate(false);
+        if (dirty && name.trim() && !save.isPending && pane !== "delete")
+          save.mutate(false);
       }}
     >
       <Stack gap="xs">
@@ -197,30 +209,65 @@ function PropertySettings({
           value={name}
           onChange={(event) => setName(event.currentTarget.value)}
         />
-        <div
-          role="group"
-          aria-label={t("Property type")}
-          className={styles.typeGroup}
-        >
-          <Text size="xs" fw={600} c="dimmed" mb={4}>
-            {t("Select type")}
-          </Text>
-          <div className={styles.typeGrid}>
-            {propertyKinds.map((value) => (
+        {property && pane !== "delete" && (
+          <div className={styles.menuActions}>
+            <button
+              type="button"
+              ref={changeTypeButton}
+              aria-expanded={pane === "types"}
+              className={styles.action}
+              onClick={() => setPane(pane === "types" ? "main" : "types")}
+            >
+              <IconSwitchHorizontal size={16} />
+              {t("Change type")}
+              <span>{t(labels[kind])}</span>
+              <IconChevronRight size={14} />
+            </button>
+            {isChoiceProperty(kind) && (
               <button
-                key={value}
                 type="button"
-                aria-pressed={kind === value}
-                className={styles.typeOption}
-                onClick={() => setKind(value)}
+                className={styles.action}
+                aria-expanded={pane === "choices"}
+                onClick={() => setPane(pane === "choices" ? "main" : "choices")}
               >
-                <PropertyIcon kind={value} />
-                {t(labels[value])}
+                <IconList size={16} />
+                {t("Edit choices")}
               </button>
-            ))}
+            )}
           </div>
-        </div>
-        {isChoiceProperty(kind) && (
+        )}
+        {pane === "types" && (
+          <div
+            role="group"
+            aria-label={t("Property type")}
+            className={styles.typeGroup}
+          >
+            <Text size="xs" fw={600} c="dimmed" mb={4}>
+              {t("Select type")}
+            </Text>
+            <div className={styles.typeGrid}>
+              {propertyKinds.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={kind === value}
+                  className={styles.typeOption}
+                  onClick={() => {
+                    setKind(value);
+                    if (property) {
+                      setPane(isChoiceProperty(value) ? "choices" : "main");
+                      changeTypeButton.current?.focus();
+                    }
+                  }}
+                >
+                  <PropertyIcon kind={value} />
+                  {t(labels[value])}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {isChoiceProperty(kind) && (!property || pane === "choices") && (
           <Textarea
             label={t("Choices (one per line)")}
             autosize
@@ -235,23 +282,31 @@ function PropertySettings({
             {errorText(save.error, t("Could not save column"))}
           </Text>
         )}
-        <Group justify="space-between">
-          <Button type="submit" disabled={!name.trim() || save.isPending}>
+        {property && pane !== "delete" && (
+          <button
+            type="button"
+            className={styles.deleteAction}
+            disabled={save.isPending}
+            onClick={() => setPane("delete")}
+          >
+            <IconTrash size={16} />
+            {t("Delete column")}
+          </button>
+        )}
+        {dirty && pane !== "delete" && (
+          <Button
+            type="submit"
+            size="xs"
+            disabled={
+              !name.trim() ||
+              save.isPending ||
+              (isChoiceProperty(kind) && !choices.trim())
+            }
+          >
             {t("Save column")}
           </Button>
-          {property && (
-            <Button
-              type="button"
-              variant="subtle"
-              color="red"
-              disabled={save.isPending}
-              onClick={() => setConfirmDelete(true)}
-            >
-              {t("Delete column")}
-            </Button>
-          )}
-        </Group>
-        {confirmDelete && (
+        )}
+        {pane === "delete" && (
           <Group>
             <Text size="sm">{t("Delete this column and all its values?")}</Text>
             <Button
@@ -265,7 +320,7 @@ function PropertySettings({
             <Button
               type="button"
               variant="default"
-              onClick={() => setConfirmDelete(false)}
+              onClick={() => setPane("main")}
             >
               {t("Cancel")}
             </Button>
@@ -317,7 +372,22 @@ export function PropertyCell({
       />
     );
   }
-  const formatted = displayValue(value);
+  const formatted =
+    isChoiceProperty(property.kind) && value !== null ? (
+      <span className={styles.tags}>
+        {(Array.isArray(value) ? value : [String(value)]).map((choice) => (
+          <span
+            key={choice}
+            className={styles.tag}
+            data-color={property.options.indexOf(choice) % 5}
+          >
+            {choice}
+          </span>
+        ))}
+      </span>
+    ) : (
+      displayValue(value)
+    );
   return editable ? (
     <UnstyledButton
       aria-label={label}

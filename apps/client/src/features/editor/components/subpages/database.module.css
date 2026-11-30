@@ -49,3 +49,98 @@
   font-size: var(--mantine-font-size-sm);
   text-align: start;
 }
+
+.grid {
+  --grid-line: light-dark(
+    var(--mantine-color-gray-2),
+    var(--mantine-color-dark-5)
+  );
+  border-collapse: collapse;
+  font-size: var(--mantine-font-size-sm);
+}
+.grid th,
+.grid td {
+  border-bottom: 1px solid var(--grid-line);
+  border-inline-end: 1px solid var(--grid-line);
+  vertical-align: middle;
+}
+.grid th {
+  padding: 0;
+  color: var(--mantine-color-dimmed);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.grid td {
+  height: 36px;
+  padding: 2px 8px;
+  min-width: 8rem;
+}
+.grid th:last-child,
+.grid td:last-child {
+  border-inline-end: none;
+}
+.grid td:empty {
+  min-width: 2rem;
+}
+.grid td a {
+  color: inherit;
+  text-decoration: none;
+}
+.grid td a:hover {
+  text-decoration: underline;
+}
+.readHeader {
+  padding: 6px 8px;
+}
+.tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.tag {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--mantine-color-gray-light);
+  color: var(--mantine-color-gray-light-color);
+  line-height: 1.55;
+}
+.tag[data-color="0"] {
+  background: var(--mantine-color-red-light);
+  color: var(--mantine-color-red-light-color);
+}
+.tag[data-color="1"] {
+  background: var(--mantine-color-blue-light);
+  color: var(--mantine-color-blue-light-color);
+}
+.tag[data-color="2"] {
+  background: var(--mantine-color-teal-light);
+  color: var(--mantine-color-teal-light-color);
+}
+.tag[data-color="3"] {
+  background: var(--mantine-color-yellow-light);
+  color: var(--mantine-color-yellow-light-color);
+}
+.tag[data-color="4"] {
+  background: var(--mantine-color-grape-light);
+  color: var(--mantine-color-grape-light-color);
+}
+.action { composes: typeOption; }
+.deleteAction { composes: typeOption; }
+.action,
+.deleteAction {
+  width: 100%;
+  min-height: 32px;
+}
+.action span {
+  margin-inline-start: auto;
+  color: var(--mantine-color-dimmed);
+  font-size: 0.8rem;
+}
+.menuActions,
+.deleteAction {
+  border-top: 1px solid var(--mantine-color-default-border);
+  padding-top: 4px;
+}
+.deleteAction:hover {
+  color: var(--mantine-color-red-text);
+}

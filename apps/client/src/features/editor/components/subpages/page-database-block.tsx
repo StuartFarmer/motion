@@ -259,11 +259,21 @@ export function PageDatabase({
       ) : layout === "table" ? (
         <>
           <div style={{ overflowX: "auto" }}>
-            <Table aria-label={t("Records")}>
+            <Table className={styles.grid} aria-label={t("Records")}>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>{t("Title")}</Table.Th>
-                  <Table.Th>{t("Status")}</Table.Th>
+                  <Table.Th>
+                    <span className={styles.readHeader}>
+                      <PropertyIcon kind="text" />
+                      {t("Title")}
+                    </span>
+                  </Table.Th>
+                  <Table.Th>
+                    <span className={styles.readHeader}>
+                      <PropertyIcon kind="select" />
+                      {t("Status")}
+                    </span>
+                  </Table.Th>
                   {properties.map((property) => (
                     <Table.Th key={property.id}>
                       {editable ? (

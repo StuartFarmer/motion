@@ -224,3 +224,30 @@ it("adds a select column with its choices to an existing database", async () => 
     }),
   );
 });
+
+it("changes a column type from its header while retaining the column identity", async () => {
+  const column = {
+    id: "budget",
+    revision: 3,
+    name: "Budget",
+    kind: "text",
+    options: [],
+  };
+  api.list.mockResolvedValue({ pages: [] });
+  api.properties.mockResolvedValue({ properties: [column], cells: [] });
+  api.post.mockResolvedValue({});
+  openDatabase();
+  fireEvent.click(await screen.findByRole("button", { name: "Budget" }));
+  const panel = within(await screen.findByRole("dialog"));
+  expect(panel.queryByRole("button", { name: "Number" })).toBeNull();
+  fireEvent.click(panel.getByRole("button", { name: /Change type/ }));
+  fireEvent.click(panel.getByRole("button", { name: "Number" }));
+  fireEvent.click(panel.getByRole("button", { name: "Save column" }));
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith("/team-databases/save-property", {
+      ...column,
+      pageId: "parent",
+      kind: "number",
+    }),
+  );
+});
