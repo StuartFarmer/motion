@@ -128,6 +128,17 @@ describe('PageService', () => {
     expect(verification.invalidateForEdit).not.toHaveBeenCalled();
   });
 
+  it('writes a status change against the record page while preserving its document', async () => {
+    await service.update(stored, { pageId: stored.id, recordStatus: 'done' }, writer);
+
+    const [[patch, id, transaction]] = pageRepo.updatePage.mock.calls;
+    expect(patch).toMatchObject({ recordStatus: 'done', lastUpdatedById: writer.id });
+    expect(patch).not.toHaveProperty('content');
+    expect(patch).not.toHaveProperty('ydoc');
+    expect(id).toBe(stored.id);
+    expect(transaction).toBe(trx);
+  });
+
   it('leaves credit for a body edit to the body save when the title matches', async () => {
     const updateBody = jest
       .spyOn(service, 'updatePageContent')

@@ -175,6 +175,7 @@ export class PageService {
       workspaceId: workspaceId,
       lastUpdatedById: userId,
       isBase,
+      recordStatus: createPageDto.recordStatus ?? undefined,
       content,
       textContent,
       ydoc,
@@ -263,7 +264,11 @@ export class PageService {
       updatePageDto,
       user,
     );
-    const otherFields = { icon, ...coverFields };
+    const otherFields = {
+      icon,
+      recordStatus: updatePageDto.recordStatus ?? undefined,
+      ...coverFields,
+    };
 
     const edit = await executeTx(this.db, async (trx) => {
       const current = await this.pageRepo.findById(page.id, {
@@ -485,6 +490,7 @@ export class PageService {
         'spaceId',
         'creatorId',
         'isBase',
+        'recordStatus',
         'updatedAt',
         'deletedAt',
       ])
@@ -960,6 +966,7 @@ export class PageService {
           slugId: pageFromMap.newSlugId,
           title: title,
           icon: page.icon,
+          recordStatus: page.recordStatus,
           coverPhoto,
           coverPosition: page.coverPosition,
           coverAttribution: page.coverAttribution,
@@ -985,8 +992,26 @@ export class PageService {
 
     const copiedRestrictions = await executeTx(this.db, async (trx) => {
       await trx.insertInto('pages').values(insertablePages).execute();
+      const copiedIds = new Map([...pageMap].map(([oldId, entry]) => [oldId, entry.newPageId] as const));
+      const mapping = sql`SELECT key::uuid AS old_id, value::uuid AS new_id
+        FROM jsonb_each_text(${JSON.stringify(Object.fromEntries(copiedIds))}::text::jsonb)`;
+      await sql`WITH copies AS (${mapping}), cloned_properties AS (
+        INSERT INTO team_database_properties (database_id, id, name, kind, options, created_at)
+        SELECT copies.new_id, p.id, p.name, p.kind, p.options, p.created_at
+        FROM team_database_properties p JOIN copies ON copies.old_id = p.database_id
+        RETURNING database_id, id
+      )
+        INSERT INTO team_database_cells (database_id, property_id, record_id, value)
+        SELECT dest.parent_page_id, c.property_id, dest.id, c.value
+        FROM team_database_cells c JOIN copies r ON r.old_id = c.record_id
+        JOIN pages dest ON dest.id = r.new_id
+        LEFT JOIN copies owner ON owner.old_id = c.database_id
+        WHERE dest.parent_page_id = coalesce(owner.new_id, c.database_id)
+          AND (owner.new_id IS NULL OR EXISTS (
+            SELECT 1 FROM cloned_properties cp WHERE cp.database_id = owner.new_id AND cp.id = c.property_id
+          ))`.execute(trx);
       await this.labelRepo.copyLabelsToPages(
-        new Map([...pageMap].map(([oldId, entry]) => [oldId, entry.newPageId])),
+        copiedIds,
         trx,
       );
       return this.pagePermissionRepo.copyRestrictions(

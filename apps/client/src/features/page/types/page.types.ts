@@ -1,6 +1,8 @@
 import { ISpace } from "@/features/space/types/space.types.ts";
 import { CoverAttribution } from "@/features/page-cover/page-cover.types.ts";
 
+export type RecordStatus = "todo" | "in-progress" | "done";
+
 export interface IPage {
   id: string;
   slugId: string;
@@ -16,6 +18,7 @@ export interface IPage {
   workspaceId: string;
   isLocked: boolean;
   isBase: boolean;
+  recordStatus?: RecordStatus;
   lastUpdatedById: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -83,6 +86,7 @@ export interface SidebarPagesParams {
 }
 
 export interface IPageInput {
+  recordStatus?: RecordStatus;
   pageId: string;
   title: string;
   parentPageId: string;

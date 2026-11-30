@@ -84,3 +84,25 @@
     line-height: 1.4;
   }
 }
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(13rem, 1fr));
+  gap: var(--mantine-spacing-sm);
+  overflow-x: auto;
+  padding-bottom: var(--mantine-spacing-xs);
+}
+
+.board > section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  min-height: 8rem;
+  padding: var(--mantine-spacing-xs);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-default-hover);
+}
+
+.board a {
+  overflow-wrap: anywhere;
+}

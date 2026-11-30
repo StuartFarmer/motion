@@ -9,6 +9,7 @@ export interface SubpagesOptions {
 export type SubpagesSortBy = "default" | "title-asc" | "recent";
 
 export interface SubpagesAttributes {
+  layout?: "table" | "board";
   sortBy?: SubpagesSortBy;
   heading?: string;
   hideHeading?: boolean;
@@ -34,6 +35,14 @@ export const Subpages = Node.create<SubpagesOptions>({
 
   addAttributes() {
     return {
+      layout: {
+        default: null,
+        parseHTML: (element) => {
+          const layout = element.getAttribute("data-layout");
+          return layout === "table" || layout === "board" ? layout : null;
+        },
+        renderHTML: ({ layout }) => layout ? { "data-layout": layout } : {},
+      },
       sortBy: {
         default: "default",
         parseHTML: (element: HTMLElement) =>
@@ -101,6 +110,12 @@ export const Subpages = Node.create<SubpagesOptions>({
     // Force the react node view to render immediately using flush sync (https://github.com/ueberdosis/tiptap/blob/b4db352f839e1d82f9add6ee7fb45561336286d8/packages/react/src/ReactRenderer.tsx#L183-L191)
     this.editor.isInitialized = true;
 
-    return ReactNodeViewRenderer(this.options.view);
+    const list = ReactNodeViewRenderer(this.options.view);
+    const database = ReactNodeViewRenderer(this.options.view, {
+      stopEvent: ({ event }) =>
+        event.target instanceof Element &&
+        Boolean(event.target.closest("[data-database-controls]")),
+    });
+    return (props) => props.node.attrs.layout ? database(props) : list(props);
   },
 });

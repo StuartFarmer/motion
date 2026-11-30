@@ -15,6 +15,10 @@ export class CreatePageDto {
   @IsString()
   title?: string;
 
+  @ValidateIf((o) => o.recordStatus !== undefined)
+  @IsIn(['todo', 'in-progress', 'done'])
+  recordStatus?: 'todo' | 'in-progress' | 'done';
+
   @IsOptional()
   @IsString()
   icon?: string;

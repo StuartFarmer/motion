@@ -404,6 +404,22 @@ const CommandGroups: SlashMenuGroupedItemsType = {
           .run(),
     },
     {
+      title: "Team database",
+      description: "Show this page’s child pages as database records",
+      searchTerms: ["database", "records", "table"],
+      icon: IconTable,
+      command: ({ editor, range }) =>
+        editor.chain().focus().deleteRange(range).insertSubpages({ layout: "table" }).run(),
+    },
+    {
+      title: "Team board",
+      description: "Group this page’s child pages by status",
+      searchTerms: ["kanban", "board", "cards", "status"],
+      icon: IconLayoutKanban,
+      command: ({ editor, range }) =>
+        editor.chain().focus().deleteRange(range).insertSubpages({ layout: "board" }).run(),
+    },
+    {
       title: "Base (Inline)",
       description: "Insert an inline base on this page",
       searchTerms: ["base", "database", "table", "grid", "spreadsheet"],
