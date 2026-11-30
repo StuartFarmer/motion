@@ -2,7 +2,7 @@ import {
   Button,
   Checkbox,
   Group,
-  Modal,
+  Popover,
   MultiSelect,
   NativeSelect,
   Stack,
@@ -22,6 +22,17 @@ import {
   type PropertyValue,
   type RecordProperty,
 } from "@docmost/editor-ext";
+import {
+  IconAlignLeft,
+  IconCalendar,
+  IconCheckbox,
+  IconChevronDown,
+  IconHash,
+  IconLink,
+  IconList,
+  IconPlus,
+} from "@tabler/icons-react";
+import styles from "./database.module.css";
 import api from "@/lib/api-client";
 
 type PropertyData = {
@@ -58,17 +69,85 @@ export function displayValue(value: PropertyValue) {
   return String(value);
 }
 
-export function PropertySettings({
+const typeIcons = {
+  text: IconAlignLeft,
+  number: IconHash,
+  date: IconCalendar,
+  checkbox: IconCheckbox,
+  url: IconLink,
+  select: IconChevronDown,
+  "multi-select": IconList,
+};
+
+export function PropertyIcon({ kind }: { kind: PropertyKind }) {
+  const Icon = typeIcons[kind];
+  return <Icon size={16} stroke={1.7} aria-hidden="true" />;
+}
+
+type HeaderProps = {
+  pageId: string;
+  property?: RecordProperty;
+  refresh: () => Promise<unknown>;
+};
+
+export function PropertyHeader({ pageId, property, refresh }: HeaderProps) {
+  const { t } = useTranslation();
+  // Capture the revision being edited, even if a teammate changes it during polling.
+  const [session, setSession] = useState<{ property?: RecordProperty } | null>(
+    null,
+  );
+  const title = property ? t("Edit column") : t("Add column");
+  return (
+    <Popover
+      opened={!!session}
+      onChange={(open) => setSession(open ? { property } : null)}
+      position={property ? "bottom-start" : "bottom-end"}
+      offset={2}
+      withinPortal
+      width="min(320px, calc(100vw - 24px))"
+      trapFocus
+      returnFocus
+      shadow="md"
+    >
+      <Popover.Target>
+        <button
+          type="button"
+          className={styles.columnHead}
+          title={title}
+          aria-label={property?.name ?? title}
+          aria-expanded={!!session}
+          onClick={() => setSession(session ? null : { property })}
+        >
+          {property ? (
+            <>
+              <PropertyIcon kind={property.kind} />
+              {property.name}
+            </>
+          ) : (
+            <IconPlus size={17} aria-hidden="true" />
+          )}
+        </button>
+      </Popover.Target>
+      <Popover.Dropdown className={styles.propertyPanel} aria-label={title}>
+        {session && (
+          <PropertySettings
+            pageId={pageId}
+            property={session.property}
+            refresh={refresh}
+            close={() => setSession(null)}
+          />
+        )}
+      </Popover.Dropdown>
+    </Popover>
+  );
+}
+
+function PropertySettings({
   pageId,
   property,
   refresh,
   close,
-}: {
-  pageId: string;
-  property?: RecordProperty;
-  refresh: () => Promise<unknown>;
-  close: () => void;
-}) {
+}: HeaderProps & { close: () => void }) {
   const { t } = useTranslation();
   const [name, setName] = useState(property?.name ?? "");
   const [kind, setKind] = useState<PropertyKind>(property?.kind ?? "text");
@@ -100,95 +179,100 @@ export function PropertySettings({
     },
   });
   return (
-    <Modal
-      opened
-      onClose={() => {
-        if (!save.isPending) close();
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!save.isPending) save.mutate(false);
       }}
-      title={t(property ? "Edit column" : "Add column")}
     >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!save.isPending) save.mutate(false);
-        }}
-      >
-        <Stack>
-          <TextInput
-            label={t("Column name")}
-            maxLength={80}
+      <Stack gap="xs">
+        <TextInput
+          aria-label={t("Column name")}
+          placeholder={t("Type property name…")}
+          leftSection={<PropertyIcon kind={kind} />}
+          data-autofocus
+          maxLength={80}
+          required
+          autoFocus
+          value={name}
+          onChange={(event) => setName(event.currentTarget.value)}
+        />
+        <div
+          role="group"
+          aria-label={t("Property type")}
+          className={styles.typeGroup}
+        >
+          <Text size="xs" fw={600} c="dimmed" mb={4}>
+            {t("Select type")}
+          </Text>
+          <div className={styles.typeGrid}>
+            {propertyKinds.map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={kind === value}
+                className={styles.typeOption}
+                onClick={() => setKind(value)}
+              >
+                <PropertyIcon kind={value} />
+                {t(labels[value])}
+              </button>
+            ))}
+          </div>
+        </div>
+        {isChoiceProperty(kind) && (
+          <Textarea
+            label={t("Choices (one per line)")}
+            autosize
+            minRows={3}
             required
-            autoFocus
-            value={name}
-            onChange={(event) => setName(event.currentTarget.value)}
+            value={choices}
+            onChange={(event) => setChoices(event.currentTarget.value)}
           />
-          <NativeSelect
-            label={t("Property type")}
-            value={kind}
-            data={propertyKinds.map((value) => ({
-              value,
-              label: t(labels[value]),
-            }))}
-            onChange={(event) =>
-              setKind(event.currentTarget.value as PropertyKind)
-            }
-          />
-          {isChoiceProperty(kind) && (
-            <Textarea
-              label={t("Choices (one per line)")}
-              autosize
-              minRows={3}
-              required
-              value={choices}
-              onChange={(event) => setChoices(event.currentTarget.value)}
-            />
-          )}
-          {save.isError && (
-            <Text role="alert" c="red">
-              {errorText(save.error, t("Could not save column"))}
-            </Text>
-          )}
-          <Group justify="space-between">
-            <Button type="submit" disabled={!name.trim() || save.isPending}>
-              {t("Save column")}
+        )}
+        {save.isError && (
+          <Text role="alert" c="red">
+            {errorText(save.error, t("Could not save column"))}
+          </Text>
+        )}
+        <Group justify="space-between">
+          <Button type="submit" disabled={!name.trim() || save.isPending}>
+            {t("Save column")}
+          </Button>
+          {property && (
+            <Button
+              type="button"
+              variant="subtle"
+              color="red"
+              disabled={save.isPending}
+              onClick={() => setConfirmDelete(true)}
+            >
+              {t("Delete column")}
             </Button>
-            {property && (
-              <Button
-                type="button"
-                variant="subtle"
-                color="red"
-                disabled={save.isPending}
-                onClick={() => setConfirmDelete(true)}
-              >
-                {t("Delete column")}
-              </Button>
-            )}
-          </Group>
-          {confirmDelete && (
-            <Group>
-              <Text size="sm">
-                {t("Delete this column and all its values?")}
-              </Text>
-              <Button
-                type="button"
-                color="red"
-                disabled={save.isPending}
-                onClick={() => save.mutate(true)}
-              >
-                {t("Delete")}
-              </Button>
-              <Button
-                type="button"
-                variant="default"
-                onClick={() => setConfirmDelete(false)}
-              >
-                {t("Cancel")}
-              </Button>
-            </Group>
           )}
-        </Stack>
-      </form>
-    </Modal>
+        </Group>
+        {confirmDelete && (
+          <Group>
+            <Text size="sm">{t("Delete this column and all its values?")}</Text>
+            <Button
+              type="button"
+              color="red"
+              disabled={save.isPending}
+              onClick={() => save.mutate(true)}
+            >
+              {t("Delete")}
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              onClick={() => setConfirmDelete(false)}
+            >
+              {t("Cancel")}
+            </Button>
+          </Group>
+        )}
+      </Stack>
+    </form>
   );
 }
 

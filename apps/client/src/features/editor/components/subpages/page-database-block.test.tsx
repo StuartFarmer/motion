@@ -206,9 +206,7 @@ it("adds a select column with its choices to an existing database", async () => 
   fireEvent.change(dialog.getByLabelText("Column name"), {
     target: { value: "Priority" },
   });
-  fireEvent.change(dialog.getByLabelText("Property type"), {
-    target: { value: "select" },
-  });
+  fireEvent.click(dialog.getByRole("button", { name: "Select" }));
   fireEvent.change(dialog.getByLabelText("Choices (one per line)"), {
     target: { value: "High\nLow" },
   });

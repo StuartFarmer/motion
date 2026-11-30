@@ -27,13 +27,14 @@ import {
 } from "@/features/page/services/page-service";
 import type { IPage, RecordStatus } from "@/features/page/types/page.types";
 import { PagesByLabelContext } from "../pages-by-label/pages-by-label-context";
-import type { RecordProperty } from "@docmost/editor-ext";
 import {
   displayValue,
   getDatabaseProperties,
   PropertyCell,
-  PropertySettings,
+  PropertyHeader,
+  PropertyIcon,
 } from "./database-properties";
+import styles from "./database.module.css";
 import classes from "./subpages.module.css";
 
 type Layout = "table" | "board";
@@ -131,9 +132,6 @@ export function PageDatabase({
   const { spaceSlug } = useParams();
   const client = useQueryClient();
   const [layout, setLayout] = useState(defaultLayout);
-  const [columnDialog, setColumnDialog] = useState<
-    RecordProperty | "new" | null
-  >(null);
   const queryKey = ["page-database", spaceId, pageId];
   const query = useQuery({
     queryKey,
@@ -269,29 +267,22 @@ export function PageDatabase({
                   {properties.map((property) => (
                     <Table.Th key={property.id}>
                       {editable ? (
-                        <Button
-                          variant="subtle"
-                          size="compact-sm"
-                          color="gray"
-                          title={t("Edit column")}
-                          onClick={() => setColumnDialog(property)}
-                        >
-                          {property.name}
-                        </Button>
+                        <PropertyHeader
+                          property={property}
+                          pageId={pageId}
+                          refresh={refresh}
+                        />
                       ) : (
-                        property.name
+                        <span className={styles.readHeader}>
+                          <PropertyIcon kind={property.kind} />
+                          {property.name}
+                        </span>
                       )}
                     </Table.Th>
                   ))}
                   {editable && (
                     <Table.Th>
-                      <Button
-                        variant="light"
-                        size="compact-xs"
-                        onClick={() => setColumnDialog("new")}
-                      >
-                        {t("Add column")}
-                      </Button>
+                      <PropertyHeader pageId={pageId} refresh={refresh} />
                     </Table.Th>
                   )}
                 </Table.Tr>
@@ -320,14 +311,6 @@ export function PageDatabase({
               </Table.Tbody>
             </Table>
           </div>
-          {editable && columnDialog && (
-            <PropertySettings
-              pageId={pageId}
-              property={columnDialog === "new" ? undefined : columnDialog}
-              close={() => setColumnDialog(null)}
-              refresh={refresh}
-            />
-          )}
           {addRecord("todo")}
         </>
       ) : (

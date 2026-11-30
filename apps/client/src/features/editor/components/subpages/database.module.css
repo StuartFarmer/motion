@@ -1,0 +1,51 @@
+.columnHead,
+.readHeader,
+.typeOption {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+}
+.columnHead,
+.typeOption {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.columnHead {
+  padding: 6px 8px;
+  width: 100%;
+  white-space: nowrap;
+}
+.columnHead:hover,
+.columnHead[aria-expanded="true"],
+.typeOption:hover,
+.typeOption[aria-pressed="true"] {
+  background: var(--mantine-color-default-hover);
+}
+.columnHead svg,
+.readHeader svg,
+.typeOption svg {
+  flex-shrink: 0;
+  color: var(--mantine-color-dimmed);
+}
+.propertyPanel {
+  padding: 8px;
+  border-radius: 9px;
+}
+.typeGroup {
+  border-top: 1px solid var(--mantine-color-default-border);
+  padding: 8px 2px 0;
+}
+.typeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 6px;
+}
+.typeOption {
+  padding: 6px 8px;
+  border-radius: 5px;
+  font-size: var(--mantine-font-size-sm);
+  text-align: start;
+}
