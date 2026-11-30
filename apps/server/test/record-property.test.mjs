@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   acceptsPropertyValue,
+  acceptsDefinition,
+  convertChoiceValue,
+  pageField,
   propertyKinds,
 } from '../../../packages/editor-ext/src/lib/subpages/record-property.ts';
 
@@ -19,6 +22,14 @@ const examples = {
     [true, false],
     ['true', 1],
   ],
+  person: [
+    [['0194ef52-cccc-7777-8000-111111111111']],
+    ['Not a member ID', ['Red']],
+  ],
+  email: [['me@example.org'], ['not an email']],
+  formula: [['x^2'], [2]],
+  phone: [['+41 44 123 45 67'], ['call me']],
+  status: [['Red'], ['Blue', ['Red']]],
   url: [
     ['https://example.org/a', 'http://localhost:3000'],
     ['relative', 'javascript:alert(1)'],
@@ -31,6 +42,13 @@ const examples = {
 };
 
 for (const kind of propertyKinds) {
+  if (pageField(kind)) {
+    test(kind + ' always reads its value from the page', () => {
+      for (const value of [null, '2028-02-29', 'Red', ['Red']])
+        assert.equal(acceptsPropertyValue({ kind, options: [] }, value), false);
+    });
+    continue;
+  }
   test(kind + ' accepts typed values and clearing a cell', () => {
     const property = { kind, options: ['Red', 'Green'] };
     const [accepted, rejected] = examples[kind];
@@ -40,3 +58,51 @@ for (const kind of propertyKinds) {
       assert.equal(acceptsPropertyValue(property, value), false);
   });
 }
+
+test('settings belong to their atom and plain definitions work without settings', () => {
+  assert.ok(acceptsDefinition({ kind: 'text', options: [] }));
+  assert.ok(acceptsDefinition({ kind: 'select', options: [] }));
+  assert.ok(
+    acceptsDefinition({
+      kind: 'created-time',
+      options: [],
+      settings: { timeFormat: '%H:%M' },
+    }),
+  );
+  assert.equal(
+    acceptsDefinition({
+      kind: 'number',
+      options: [],
+      settings: { timeFormat: '%H:%M' },
+    }),
+    false,
+  );
+  assert.equal(
+    acceptsDefinition({
+      kind: 'url',
+      options: [],
+      settings: { showFullUrl: 'yes' },
+    }),
+    false,
+  );
+  assert.equal(
+    acceptsDefinition({ kind: 'select', options: ['A', 'A'] }),
+    false,
+  );
+});
+
+test('switching between choice cardinalities preserves each selection', () => {
+  assert.deepEqual(convertChoiceValue('status', 'multi-select', 'Red'), [
+    'Red',
+  ]);
+  const target = { kind: 'select', options: ['Red', 'Green'] };
+  for (const values of [[], ['Red'], ['Red', 'Green']]) {
+    assert.equal(
+      acceptsPropertyValue(
+        target,
+        convertChoiceValue('multi-select', 'select', values),
+      ),
+      values.length <= 1,
+    );
+  }
+});

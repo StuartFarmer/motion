@@ -1,71 +1,233 @@
-export const propertyKinds = [
-  'text',
-  'number',
-  'date',
-  'checkbox',
-  'url',
-  'select',
-  'multi-select',
-] as const;
-export type PropertyKind = (typeof propertyKinds)[number];
-export type PropertyValue = string | number | boolean | string[] | null;
+import {
+  acceptsChoice,
+  defaultStatusOptions,
+  defaultStatusSettings,
+  validatesChoiceSettings,
+  type ChoiceKind,
+  type ChoiceSettings,
+} from './property-choice.ts';
+import {
+  acceptsDate,
+  isDateSettings,
+  type DateSettings,
+} from './property-date.ts';
+import {
+  acceptsText,
+  isNumberSettings,
+  type NumberSettings,
+} from './property-scalar.ts';
 
-export type RecordProperty = {
-  id: string;
-  name: string;
+type Atom = 'text' | 'number' | 'datetime' | 'choice' | 'boolean';
+type PageField = 'createdAt' | 'updatedAt' | 'creatorId' | 'lastUpdatedById';
+
+// Kinds choose the stored atom and, for read-only properties, its source on the record page.
+export const propertyTypes = {
+  text: { atom: 'text', label: 'Text' },
+  number: { atom: 'number', label: 'Number' },
+  select: { atom: 'choice', label: 'Select' },
+  'multi-select': { atom: 'choice', label: 'Multi-select' },
+  status: { atom: 'choice', label: 'Status' },
+  date: { atom: 'datetime', label: 'Date' },
+  person: { atom: 'choice', label: 'Person' },
+  checkbox: { atom: 'boolean', label: 'Checkbox' },
+  url: { atom: 'text', label: 'URL' },
+  phone: { atom: 'text', label: 'Phone' },
+  email: { atom: 'text', label: 'Email' },
+  formula: { atom: 'text', label: 'Formula (LaTeX)' },
+  'created-time': {
+    atom: 'datetime',
+    label: 'Created time',
+    source: 'createdAt',
+  },
+  'edited-time': {
+    atom: 'datetime',
+    label: 'Last edited time',
+    source: 'updatedAt',
+  },
+  'created-by': { atom: 'choice', label: 'Created by', source: 'creatorId' },
+  'edited-by': {
+    atom: 'choice',
+    label: 'Last edited by',
+    source: 'lastUpdatedById',
+  },
+} as const satisfies Record<
+  string,
+  { atom: Atom; label: string; source?: PageField }
+>;
+
+export type PropertyKind = keyof typeof propertyTypes;
+type KindsOf<A extends Atom> = {
+  [K in PropertyKind]: (typeof propertyTypes)[K]['atom'] extends A ? K : never;
+}[PropertyKind];
+export function isPropertyAtom<A extends Atom>(
+  kind: PropertyKind,
+  atom: A,
+): kind is KindsOf<A> {
+  return propertyTypes[kind]?.atom === atom;
+}
+export const propertyKinds = Object.keys(propertyTypes) as PropertyKind[];
+export type PropertyValue = string | number | boolean | string[] | null;
+export type PropertySettings = ChoiceSettings &
+  NumberSettings &
+  DateSettings & { showFullUrl?: boolean };
+type SettingsFor<K extends PropertyKind> = K extends ChoiceKind
+  ? ChoiceSettings
+  : K extends 'number'
+    ? NumberSettings
+    : (typeof propertyTypes)[K]['atom'] extends 'datetime'
+      ? DateSettings
+      : K extends 'url'
+        ? { showFullUrl?: boolean }
+        : Record<string, never>;
+
+export type RecordProperty<K extends PropertyKind = PropertyKind> =
+  K extends PropertyKind
+    ? {
+        id: string;
+        name: string;
+        kind: K;
+        options: string[];
+        settings?: SettingsFor<K>;
+        revision: number;
+      }
+    : never;
+
+export type PropertyDefinition = {
   kind: PropertyKind;
   options: string[];
-  revision: number;
+  settings?: PropertySettings;
 };
 
-// Property IDs are scoped to a database. Old boards use this property until a group is chosen.
 export const legacyStatusPropertyId = 'f29b1742-7f81-4477-a2ae-c10beeff03dd';
 
-// The database ID identifies its page-title column. Its values always live on the child pages.
-export function pageTitleProperty(databaseId: string): RecordProperty {
-  return { id: databaseId, name: 'Name', kind: 'text', options: [], revision: 1 };
+export function pageTitleProperty(databaseId: string): RecordProperty<'text'> {
+  return {
+    id: databaseId,
+    name: 'Name',
+    kind: 'text',
+    options: [],
+    revision: 1,
+  };
 }
 
-export function isChoiceProperty(kind: PropertyKind) {
-  return kind === 'select' || kind === 'multi-select';
+export function pageField(kind: PropertyKind): PageField | undefined {
+  const type = propertyTypes[kind];
+  return 'source' in type ? type.source : undefined;
+}
+
+// Option-backed choices are distinct from user references resolved in the workspace.
+export function isChoiceProperty(
+  kind: PropertyKind,
+): kind is 'select' | 'multi-select' | 'status' {
+  return kind === 'select' || kind === 'multi-select' || kind === 'status';
+}
+
+export function changePropertyKind(
+  current: PropertyDefinition,
+  kind: PropertyKind,
+): PropertyDefinition {
+  if (current.kind === kind) return current;
+  if (
+    isChoiceProperty(kind) &&
+    isChoiceProperty(current.kind) &&
+    current.options.length
+  ) {
+    const meta = current.settings?.optionMeta?.map(
+      ({ group, ...option }) => option,
+    );
+    return {
+      kind,
+      options: current.options,
+      settings: meta ? { optionMeta: meta } : {},
+    };
+  }
+  if (kind === 'status')
+    return {
+      kind,
+      options: defaultStatusOptions,
+      settings: defaultStatusSettings,
+    };
+  if (
+    isPropertyAtom(kind, 'datetime') &&
+    isPropertyAtom(current.kind, 'datetime')
+  )
+    return { kind, options: [], settings: current.settings };
+  return { kind, options: [] };
+}
+
+export function hasOptions(
+  property: RecordProperty,
+): property is RecordProperty<'select' | 'multi-select' | 'status'> {
+  return isChoiceProperty(property.kind);
+}
+
+export function newChoices(
+  property: PropertyDefinition,
+  value: unknown,
+): string[] {
+  if (!isChoiceProperty(property.kind)) return [];
+  const keys: unknown[] = Array.isArray(value) ? value : [value];
+  return keys.filter(
+    (key): key is string =>
+      typeof key === 'string' && !property.options.includes(key),
+  );
+}
+
+export function convertChoiceValue(
+  from: PropertyKind,
+  to: PropertyKind,
+  value: PropertyValue,
+): PropertyValue {
+  if (!isChoiceProperty(from) || !isChoiceProperty(to)) return value;
+  if (to === 'multi-select' && typeof value === 'string') return [value];
+  if (to !== 'multi-select' && Array.isArray(value) && value.length <= 1)
+    return value[0] ?? null;
+  return value;
+}
+
+export function acceptsDefinition({
+  kind,
+  options,
+  settings = {},
+}: PropertyDefinition): boolean {
+  if (
+    !Object.hasOwn(propertyTypes, kind) ||
+    !Array.isArray(options) ||
+    !settings ||
+    typeof settings !== 'object' ||
+    Array.isArray(settings)
+  )
+    return false;
+  if (isChoiceProperty(kind) || kind === 'person')
+    return validatesChoiceSettings(kind, options, settings);
+  if (options.length) return false;
+  if (isPropertyAtom(kind, 'datetime')) return isDateSettings(settings);
+  if (kind === 'number') return isNumberSettings(settings);
+  if (kind === 'url')
+    return (
+      Object.keys(settings).every((k) => k === 'showFullUrl') &&
+      (settings.showFullUrl === undefined ||
+        typeof settings.showFullUrl === 'boolean')
+    );
+  return !Object.keys(settings).length;
 }
 
 export function acceptsPropertyValue(
-  property: Pick<RecordProperty, 'kind' | 'options'>,
+  { kind, options, settings = {} }: PropertyDefinition,
   value: unknown,
 ): value is PropertyValue {
+  if (!Object.hasOwn(propertyTypes, kind) || pageField(kind)) return false;
   if (value === null) return true;
-  switch (property.kind) {
-    case 'text':
-      return typeof value === 'string' && value.length <= 10000;
-    case 'number':
-      return typeof value === 'number' && Number.isFinite(value);
+  if (isChoiceProperty(kind) || kind === 'person')
+    return acceptsChoice(kind, options, settings, value);
+  switch (kind) {
+    case 'date':
+      return acceptsDate(value);
     case 'checkbox':
       return typeof value === 'boolean';
-    case 'date': {
-      if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
-        return false;
-      const date = new Date(value + 'T00:00:00Z');
-      return (
-        Number.isFinite(date.getTime()) &&
-        date.toISOString().slice(0, 10) === value
-      );
-    }
-    case 'url':
-      if (typeof value !== 'string' || value.length > 2048) return false;
-      try {
-        return ['http:', 'https:'].includes(new URL(value).protocol);
-      } catch {
-        return false;
-      }
-    case 'select':
-      return typeof value === 'string' && property.options.includes(value);
-    case 'multi-select':
-      return (
-        Array.isArray(value) &&
-        value.length <= property.options.length &&
-        new Set(value).size === value.length &&
-        value.every((item) => property.options.includes(item))
-      );
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value);
+    default:
+      return isPropertyAtom(kind, 'text') && acceptsText(kind, value);
   }
 }
