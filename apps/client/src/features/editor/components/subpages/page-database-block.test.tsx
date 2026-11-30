@@ -8,6 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import type { IPage } from "@/features/page/types/page.types";
@@ -18,19 +19,22 @@ const api = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   properties: vi.fn(),
+  settings: vi.fn(),
   post: vi.fn(),
 }));
 vi.mock("@/lib/api-client", () => ({ default: { post: api.post } }));
 vi.mock("./database-properties", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./database-properties")>()),
-  getDatabaseProperties: () =>
-    api.properties() ?? Promise.resolve({ properties: [], cells: [] }),
+  getDatabaseProperties: (pageId, blockId) =>
+    api.properties(pageId, blockId) ??
+    Promise.resolve({ properties: [], cells: [] }),
 }));
 vi.mock("@/features/page/services/page-service", () => ({
   getAllSidebarPages: api.list,
   updatePage: api.update,
 }));
 vi.mock("@/features/page/queries/page-query", () => ({
+  useUpdatePageMutation: () => ({ mutateAsync: api.update, reset: vi.fn() }),
   useCreatePageMutation: () => ({ mutateAsync: api.create, isPending: false }),
 }));
 vi.mock("react-i18next", () => ({
@@ -58,20 +62,38 @@ beforeAll(() => {
   });
 });
 
-function openDatabase(editable = true) {
+function openDatabase(
+  editable = true,
+  blockId = "parent",
+  savedGroup?: string,
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  function View() {
+    const [groupBy, setGroupBy] = useState(savedGroup);
+    const [layout, setLayout] = useState<"table" | "board">("table");
+    return (
+      <PageDatabase
+        pageId="parent"
+        spaceId="space"
+        defaultLayout={layout}
+        editable={editable}
+        blockId={blockId}
+        groupBy={groupBy}
+        onSettingsChange={(changes) => {
+          api.settings(changes);
+          if (changes.groupBy !== undefined) setGroupBy(changes.groupBy);
+          if (changes.layout) setLayout(changes.layout);
+        }}
+      />
+    );
+  }
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <MantineProvider env="test">
-          <PageDatabase
-            pageId="parent"
-            spaceId="space"
-            defaultLayout="table"
-            editable={editable}
-          />
+          <View />
         </MantineProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -83,7 +105,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-it("creates one page, moves its card, and reads its new status in a fresh table", async () => {
+it("creates one page, moves its card, and reads the selected group value in a fresh table", async () => {
   const records: Partial<IPage>[] = [];
   api.list.mockImplementation(async () => ({
     pages: [{ items: structuredClone(records) }],
@@ -91,10 +113,23 @@ it("creates one page, moves its card, and reads its new status in a fresh table"
   api.create.mockImplementation(async (input) => {
     records.push({ ...input, id: "record", slugId: "task", canEdit: true });
   });
-  api.update.mockImplementation(async ({ pageId, recordStatus }) => {
-    const record = records.find((row) => row.id === pageId);
-    if (!record) throw new Error("Unknown record");
-    record.recordStatus = recordStatus;
+  const region = {
+    id: "region",
+    name: "Region",
+    kind: "select",
+    options: ["Swiss", "International"],
+    revision: 1,
+  };
+  let value: string | null = null;
+  api.properties.mockImplementation(async () => ({
+    properties: [region],
+    cells:
+      value === null
+        ? []
+        : [{ recordId: "record", propertyId: region.id, value }],
+  }));
+  api.post.mockImplementation(async (_path, input) => {
+    value = input.value;
   });
 
   const table = openDatabase();
@@ -110,10 +145,15 @@ it("creates one page, moves its card, and reads its new status in a fresh table"
     spaceId: "space",
     parentPageId: "parent",
     title: "Draft",
-    recordStatus: "todo",
   });
   fireEvent.click(screen.getByRole("button", { name: "Board" }));
-  const card = within(screen.getByRole("region", { name: "To do" }))
+  expect(screen.getByRole("region", { name: "All pages" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "View settings" }));
+  const groupBy = await screen.findByLabelText("Group by");
+  fireEvent.change(groupBy, { target: { value: "region" } });
+  expect(api.settings).toHaveBeenCalledWith({ groupBy: "region" });
+  fireEvent.keyDown(groupBy, { key: "Escape" });
+  const card = within(screen.getByRole("region", { name: "No value" }))
     .getByRole("link")
     .closest("[draggable=true]");
   const transfer = new Map<string, string>();
@@ -125,7 +165,7 @@ it("creates one page, moves its card, and reads its new status in a fresh table"
     },
   };
   fireEvent.dragStart(card, { dataTransfer });
-  const target = screen.getByRole("region", { name: "Done" });
+  const target = screen.getByRole("region", { name: "International" });
   fireEvent.dragOver(target, { dataTransfer });
   expect(target.getAttribute("data-over")).toBe("true");
   expect(within(target).getByText("Draft").getAttribute("aria-hidden")).toBe(
@@ -133,7 +173,7 @@ it("creates one page, moves its card, and reads its new status in a fresh table"
   );
   fireEvent.dragEnd(card);
   expect(target.hasAttribute("data-over")).toBe(false);
-  expect(api.update).not.toHaveBeenCalled();
+  expect(api.post).not.toHaveBeenCalled();
   fireEvent.dragStart(card, { dataTransfer });
   fireEvent.dragOver(target, { dataTransfer });
   fireEvent.drop(target, {
@@ -141,22 +181,28 @@ it("creates one page, moves its card, and reads its new status in a fresh table"
   });
   await waitFor(() =>
     expect(
-      within(screen.getByRole("region", { name: "Done" }))
+      within(screen.getByRole("region", { name: "International" }))
         .getByRole("link")
         .getAttribute("href"),
     ).toBe(url),
   );
-  expect(api.update).toHaveBeenCalledWith({
-    pageId: "record",
-    recordStatus: "done",
-  });
-
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith("/team-databases/set-cell", {
+      pageId: "parent",
+      blockId: "parent",
+      recordId: "record",
+      id: "region",
+      revision: 1,
+      value: "International",
+      previous: null,
+    }),
+  );
   table.unmount();
   openDatabase(false);
   const row = (await screen.findByRole("link", { name: "Draft" })).closest(
     "tr",
   );
-  expect(within(row).getByText("Done")).toBeTruthy();
+  expect(within(row).getByText("International")).toBeTruthy();
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
 });
@@ -192,6 +238,7 @@ it("edits a typed column and shows its persisted value on a board card", async (
   await waitFor(() =>
     expect(api.post).toHaveBeenCalledWith("/team-databases/set-cell", {
       pageId: "parent",
+      blockId: "parent",
       recordId: "r",
       id: "estimate",
       revision: 1,
@@ -263,6 +310,7 @@ it("changes a column type from its header while retaining the column identity", 
   await waitFor(() =>
     expect(api.post).toHaveBeenCalledWith("/team-databases/save-property", {
       ...column,
+      blockId: "parent",
       pageId: "parent",
       kind: "number",
     }),
@@ -291,6 +339,114 @@ it("creates a Number column directly from the inline name and type picker", asyn
       name: "Budget",
       kind: "number",
       options: [],
+    }),
+  );
+});
+
+it("starts independent blocks empty and associates new records with their own block", async () => {
+  const rows: Partial<IPage>[] = [];
+  api.list.mockImplementation(async ({ blockId }) => ({
+    pages: [{ items: rows.filter((r) => r.teamDatabaseId === blockId) }],
+  }));
+  api.create.mockImplementation(async (input) => {
+    rows.push({ ...input, id: "first", slugId: "first" });
+  });
+  const first = openDatabase(true, "first-db");
+  expect(
+    await screen.findByRole("columnheader", { name: "Name" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("columnheader", { name: "Status" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "New" }));
+  fireEvent.change(screen.getByLabelText("Record title"), {
+    target: { value: "Only in the first database" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await screen.findByRole("link", { name: "Only in the first database" });
+  first.unmount();
+  openDatabase(true, "second-db");
+  await screen.findByRole("columnheader", { name: "Name" });
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(api.properties).toHaveBeenCalledWith("parent", "second-db");
+  expect(api.list).toHaveBeenCalledWith({
+    pageId: "parent",
+    blockId: "second-db",
+  });
+});
+
+it("renames the primary column and edits the linked record page title", async () => {
+  let name = "Name",
+    title = "Draft";
+  api.list.mockImplementation(async () => ({
+    pages: [{ items: [{ id: "r", slugId: "r", title, canEdit: true }] }],
+  }));
+  api.properties.mockImplementation(async () => ({
+    titleProperty: { id: "db", name, kind: "text", options: [], revision: 1 },
+    properties: [],
+    cells: [],
+  }));
+  api.post.mockImplementation(async (_path, input) => {
+    name = input.name;
+  });
+  api.update.mockImplementation(async (input) => {
+    title = input.title;
+  });
+  openDatabase(true, "db");
+  fireEvent.click(await screen.findByRole("button", { name: "Name" }));
+  const panel = within(await screen.findByRole("dialog"));
+  expect(panel.queryByText("Change type")).toBeNull();
+  expect(panel.queryByText("Delete column")).toBeNull();
+  fireEvent.change(panel.getByLabelText("Column name"), {
+    target: { value: "Program" },
+  });
+  fireEvent.click(panel.getByRole("button", { name: "Save column" }));
+  await screen.findByRole("button", { name: "Program" });
+  expect(api.post).toHaveBeenCalledWith(
+    "/team-databases/save-property",
+    expect.objectContaining({
+      id: "db",
+      blockId: "db",
+      kind: "text",
+      name: "Program",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Rename page Draft" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Program" }), {
+    target: { value: "New title" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("link", { name: "New title" })).toBeTruthy();
+  expect(api.update).toHaveBeenCalledWith({ pageId: "r", title: "New title" });
+});
+
+it("creates a card with its typed group value in the same request", async () => {
+  api.list.mockResolvedValue({ pages: [] });
+  api.properties.mockResolvedValue({
+    properties: [
+      {
+        id: "tags",
+        name: "Tags",
+        kind: "multi-select",
+        options: ["Swiss"],
+        revision: 2,
+      },
+    ],
+    cells: [],
+  });
+  openDatabase(true, "funding", "tags");
+  fireEvent.click(await screen.findByRole("button", { name: "Board" }));
+  const lane = within(await screen.findByRole("region", { name: "Swiss" }));
+  fireEvent.click(lane.getByRole("button", { name: "New page" }));
+  fireEvent.change(lane.getByLabelText("Record title"), {
+    target: { value: "Grant" },
+  });
+  fireEvent.click(lane.getByRole("button", { name: "Add" }));
+  await waitFor(() =>
+    expect(api.create).toHaveBeenCalledWith({
+      parentPageId: "parent",
+      spaceId: "space",
+      teamDatabaseId: "funding",
+      title: "Grant",
+      initialCell: { id: "tags", revision: 2, value: ["Swiss"] },
     }),
   );
 });

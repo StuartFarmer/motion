@@ -39,14 +39,37 @@ import styles from "./database.module.css";
 import api from "@/lib/api-client";
 
 type PropertyData = {
+  titleProperty: RecordProperty;
   properties: RecordProperty[];
   cells: { recordId: string; propertyId: string; value: PropertyValue }[];
 };
 
-export async function getDatabaseProperties(pageId: string) {
+export async function getDatabaseProperties(pageId: string, blockId: string) {
   return (
-    await api.post<PropertyData>("/team-databases/properties", { pageId })
+    await api.post<PropertyData>("/team-databases/properties", {
+      pageId,
+      blockId,
+    })
   ).data;
+}
+
+export function setDatabaseCell(
+  pageId: string,
+  blockId: string,
+  recordId: string,
+  property: RecordProperty,
+  value: PropertyValue,
+  previous: PropertyValue,
+) {
+  return api.post("/team-databases/set-cell", {
+    pageId,
+    blockId,
+    recordId,
+    id: property.id,
+    revision: property.revision,
+    value,
+    previous,
+  });
 }
 
 const labels: Record<PropertyKind, string> = {
@@ -89,11 +112,18 @@ export function PropertyIcon({ kind }: { kind: PropertyKind }) {
 
 type HeaderProps = {
   pageId: string;
+  blockId: string;
   property?: RecordProperty;
   refresh: () => Promise<unknown>;
 };
 
-export function PropertyHeader({ pageId, property, refresh }: HeaderProps) {
+export function PropertyHeader({
+  pageId,
+  blockId,
+  property,
+  refresh,
+  showAddLabel,
+}: HeaderProps & { showAddLabel?: boolean }) {
   const { t } = useTranslation();
   // Capture the revision being edited, even if a teammate changes it during polling.
   const [session, setSession] = useState<{ property?: RecordProperty } | null>(
@@ -174,7 +204,10 @@ export function PropertyHeader({ pageId, property, refresh }: HeaderProps) {
                   {property.name}
                 </>
               ) : (
-                <IconPlus size={17} aria-hidden="true" />
+                <>
+                  <IconPlus size={17} aria-hidden="true" />
+                  {showAddLabel && t("Add property")}
+                </>
               )}
             </button>
           )}
@@ -204,6 +237,7 @@ export function PropertyHeader({ pageId, property, refresh }: HeaderProps) {
         {session && (
           <PropertySettings
             pageId={pageId}
+            blockId={blockId}
             property={session.property}
             refresh={refresh}
             close={close}
@@ -219,6 +253,7 @@ export function PropertyHeader({ pageId, property, refresh }: HeaderProps) {
 
 function PropertySettings({
   pageId,
+  blockId,
   property,
   refresh,
   close,
@@ -238,6 +273,7 @@ function PropertySettings({
     property ? "main" : "types",
   );
   const changeTypeButton = useRef<HTMLButtonElement>(null);
+  const isTitle = property?.id === blockId;
   const dirty =
     !property ||
     name.trim() !== property.name ||
@@ -247,6 +283,7 @@ function PropertySettings({
     mutationFn: (next: PropertyKind | "delete") => {
       const identity = {
         pageId,
+        blockId,
         id: property?.id,
         revision: property?.revision,
       };
@@ -292,7 +329,12 @@ function PropertySettings({
             onChange={(event) => setName(event.currentTarget.value)}
           />
         )}
-        {property && pane !== "delete" && (
+        {isTitle && (
+          <Text size="xs" c="dimmed">
+            {t("Page title")}
+          </Text>
+        )}
+        {property && !isTitle && pane !== "delete" && (
           <div className={styles.menuActions}>
             <button
               type="button"
@@ -368,7 +410,7 @@ function PropertySettings({
             {errorText(save.error, t("Could not save column"))}
           </Text>
         )}
-        {property && pane !== "delete" && (
+        {property && !isTitle && pane !== "delete" && (
           <button
             type="button"
             className={styles.deleteAction}
@@ -419,6 +461,7 @@ function PropertySettings({
 
 export function PropertyCell({
   pageId,
+  blockId,
   recordId,
   title,
   property,
@@ -427,6 +470,7 @@ export function PropertyCell({
   refresh,
 }: {
   pageId: string;
+  blockId: string;
   recordId: string;
   title: string;
   property: RecordProperty;
@@ -445,14 +489,14 @@ export function PropertyCell({
         label={label}
         close={() => setEditing(false)}
         commit={async (next, previous) => {
-          await api.post("/team-databases/set-cell", {
+          await setDatabaseCell(
             pageId,
+            blockId,
             recordId,
-            id: property.id,
-            revision: property.revision,
-            value: next,
+            property,
+            next,
             previous,
-          });
+          );
           await refresh();
         }}
       />

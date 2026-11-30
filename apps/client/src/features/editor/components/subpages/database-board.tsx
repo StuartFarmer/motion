@@ -1,0 +1,256 @@
+import { Paper, Text, VisuallyHidden } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
+import { IconArrowsLeftRight } from "@tabler/icons-react";
+import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import type { PropertyValue, RecordProperty } from "@docmost/editor-ext";
+import type { IPage } from "@/features/page/types/page.types";
+import {
+  boardLanes,
+  groupValues,
+  movedValue,
+  type LaneValue,
+} from "./board-groups";
+import { displayValue } from "./database-properties";
+import styles from "./database.module.css";
+
+const dragType = "application/x-docmost-record";
+
+type Move = { record: IPage; previous: PropertyValue; source: LaneValue };
+type BoardProps = {
+  records: IPage[];
+  group?: RecordProperty;
+  editable: boolean;
+  valueOf: (record: IPage) => PropertyValue;
+  save: (
+    record: IPage,
+    value: PropertyValue,
+    previous: PropertyValue,
+  ) => Promise<void>;
+  refresh: () => Promise<unknown>;
+  recordLink: (record: IPage) => ReactNode;
+  properties: RecordProperty[];
+  cellValue: (recordId: string, propertyId: string) => PropertyValue;
+  addRecord: (value: PropertyValue) => ReactNode;
+};
+
+export function DatabaseBoard({
+  records,
+  group,
+  editable,
+  valueOf,
+  save,
+  refresh,
+  recordLink,
+  properties,
+  cellValue,
+  addRecord,
+}: BoardProps) {
+  const { t } = useTranslation();
+  const [drag, setDrag] = useState<(Move & { over?: LaneValue }) | null>(null);
+  const move = useMutation({
+    mutationFn: ({
+      record,
+      next,
+      previous,
+    }: {
+      record: IPage;
+      next: PropertyValue;
+      previous: PropertyValue;
+    }) => save(record, next, previous),
+    onError: refresh,
+  });
+  const valueFor = (record: IPage) =>
+    move.isPending && move.variables.record.id === record.id
+      ? move.variables.next
+      : valueOf(record);
+  const lanes = boardLanes(group, records.map(valueFor));
+  const buckets = new Map<LaneValue, IPage[]>();
+  for (const record of records) {
+    for (const lane of groupValues(valueFor(record))) {
+      if (!buckets.has(lane)) buckets.set(lane, []);
+      buckets.get(lane).push(record);
+    }
+  }
+  const label = (value: LaneValue) => {
+    if (!group) return t("All pages");
+    if (value === null) return t("No value");
+    if (value === true) return t("Checked");
+    if (value === false) return t("Unchecked");
+    return String(value);
+  };
+  function canMove(moving: Move, to: LaneValue) {
+    return (
+      group &&
+      editable &&
+      moving.record.canEdit &&
+      !move.isPending &&
+      !groupValues(moving.previous).includes(to)
+    );
+  }
+  function moveTo(moving: Move, to: LaneValue) {
+    if (!canMove(moving, to)) return;
+    const next = movedValue(group, moving.previous, moving.source, to);
+    move.mutate({ record: moving.record, next, previous: moving.previous });
+  }
+
+  return (
+    <>
+      {move.isError && (
+        <Text role="alert" c="red">
+          {t("Could not move card. Check the latest value and try again.")}
+        </Text>
+      )}
+      <div className={styles.board}>
+        {lanes.map((lane, index) => {
+          const over = drag != null && drag.over === lane;
+          const rows = buckets.get(lane) ?? [];
+          const cards = over
+            ? records.filter(
+                (record) =>
+                  record.id === drag.record.id ||
+                  groupValues(valueFor(record)).includes(lane),
+              )
+            : rows;
+          return (
+            <section
+              key={JSON.stringify(lane)}
+              aria-label={label(lane)}
+              data-color={lane === null ? undefined : index % 5}
+              data-over={over || undefined}
+              onDragOver={(event) => {
+                if (!drag || !event.dataTransfer.types.includes(dragType))
+                  return;
+                event.preventDefault();
+                event.stopPropagation();
+                const target = canMove(drag, lane) ? lane : undefined;
+                event.dataTransfer.dropEffect =
+                  target === undefined ? "none" : "move";
+                if (drag.over !== target) setDrag({ ...drag, over: target });
+              }}
+              onDragLeave={(event) => {
+                if (
+                  over &&
+                  !event.currentTarget.contains(
+                    event.relatedTarget instanceof Node
+                      ? event.relatedTarget
+                      : null,
+                  )
+                )
+                  setDrag((current) =>
+                    current?.over === lane
+                      ? { ...current, over: undefined }
+                      : current,
+                  );
+              }}
+              onDrop={(event) => {
+                if (!drag || !event.dataTransfer.types.includes(dragType))
+                  return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (event.dataTransfer.getData(dragType) === drag.record.id)
+                  moveTo(drag, lane);
+                setDrag(null);
+              }}
+            >
+              <div className={styles.laneHeader}>
+                <span className={styles.statusTag}>{label(lane)}</span>
+                <span>{rows.length}</span>
+              </div>
+              {cards.map((record) => {
+                if (over && record.id === drag.record.id)
+                  return (
+                    <div
+                      key={record.id}
+                      aria-hidden="true"
+                      className={styles.dropPreview}
+                    >
+                      {record.title || t("Untitled")}
+                    </div>
+                  );
+                const movable = !!group && editable && record.canEdit;
+                const card = {
+                  record,
+                  previous: valueFor(record),
+                  source: lane,
+                };
+                return (
+                  <Paper
+                    key={record.id}
+                    className={styles.card}
+                    withBorder
+                    p="xs"
+                    draggable={movable && !move.isPending}
+                    data-dragging={
+                      (drag?.record.id === record.id && drag.source === lane) ||
+                      undefined
+                    }
+                    onDragStart={(event) => {
+                      if (!movable || move.isPending) {
+                        event.preventDefault();
+                        return;
+                      }
+                      event.stopPropagation();
+                      event.dataTransfer.setData(dragType, record.id);
+                      event.dataTransfer.effectAllowed = "move";
+                      setDrag(card);
+                    }}
+                    onDragEnd={() => setDrag(null)}
+                  >
+                    {recordLink(record)}
+                    {properties
+                      .filter((p) => p.id !== group?.id)
+                      .map((p) => {
+                        const value = cellValue(record.id, p.id);
+                        return (
+                          value !== null && (
+                            <Text key={p.id} size="xs" c="dimmed">
+                              {p.name} · {displayValue(value)}
+                            </Text>
+                          )
+                        );
+                      })}
+                    {movable && (
+                      <span className={styles.cardMove} title={t("Move card")}>
+                        <IconArrowsLeftRight size={14} aria-hidden="true" />
+                        <select
+                          aria-label={t("Move {{title}}", {
+                            title: record.title || t("Untitled"),
+                          })}
+                          value={index}
+                          disabled={move.isPending}
+                          onChange={(event) =>
+                            moveTo(
+                              card,
+                              lanes[Number(event.currentTarget.value)],
+                            )
+                          }
+                        >
+                          {lanes.map((to, i) => (
+                            <option
+                              key={i}
+                              value={i}
+                              disabled={i !== index && !canMove(card, to)}
+                            >
+                              {label(to)}
+                            </option>
+                          ))}
+                        </select>
+                      </span>
+                    )}
+                  </Paper>
+                );
+              })}
+              {addRecord(group ? movedValue(group, null, null, lane) : null)}
+            </section>
+          );
+        })}
+        <VisuallyHidden role="status">
+          {drag &&
+            drag.over !== undefined &&
+            t("Move to {{lane}}", { lane: label(drag.over) })}
+        </VisuallyHidden>
+      </div>
+    </>
+  );
+}

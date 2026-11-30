@@ -1,14 +1,14 @@
 import {
   Button,
   Group,
-  VisuallyHidden,
-  Paper,
+  Popover,
+  NativeSelect,
   Stack,
   Table,
   Text,
   TextInput,
 } from "@mantine/core";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   NodeViewWrapper,
   useEditorState,
@@ -20,15 +20,15 @@ import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
 import { pageEditorBindingAtom } from "@/features/editor/atoms/editor-atoms";
 import { buildPageUrl } from "@/features/page/page.utils";
-import { useCreatePageMutation } from "@/features/page/queries/page-query";
 import {
-  getAllSidebarPages,
-  updatePage,
-} from "@/features/page/services/page-service";
-import type { IPage, RecordStatus } from "@/features/page/types/page.types";
+  useCreatePageMutation,
+  useUpdatePageMutation,
+} from "@/features/page/queries/page-query";
+import { getAllSidebarPages } from "@/features/page/services/page-service";
+import type { IPage } from "@/features/page/types/page.types";
 import { PagesByLabelContext } from "../pages-by-label/pages-by-label-context";
 import {
-  displayValue,
+  setDatabaseCell,
   getDatabaseProperties,
   PropertyCell,
   PropertyHeader,
@@ -39,20 +39,22 @@ import {
   IconPlus,
   IconLayoutKanban,
   IconTable,
-  IconArrowsLeftRight,
+  IconAdjustmentsHorizontal,
+  IconPencil,
 } from "@tabler/icons-react";
 
-type Layout = "table" | "board";
-const statuses: Record<RecordStatus, string> = {
-  todo: "To do",
-  "in-progress": "In progress",
-  done: "Done",
-};
-const statusKeys = Object.keys(statuses) as RecordStatus[];
-const dragType = "application/x-docmost-record";
+import {
+  legacyStatusPropertyId,
+  pageTitleProperty,
+  type PropertyValue,
+} from "@docmost/editor-ext";
+import { DatabaseBoard } from "./database-board";
 
+type Layout = "table" | "board";
 export default function PageDatabaseBlock({
   editor,
+  node,
+  updateAttributes,
   layout,
 }: NodeViewProps & { layout: Layout }) {
   const host = useContext(PagesByLabelContext);
@@ -67,11 +69,14 @@ export default function PageDatabaseBlock({
     <NodeViewWrapper contentEditable={false} data-type="page-database">
       {host?.pageId && host.spaceId && (
         <PageDatabase
-          key={host.pageId}
+          key={host.pageId + "/" + (node.attrs.databaseId ?? "")}
           pageId={host.pageId}
           spaceId={host.spaceId}
           defaultLayout={layout}
           editable={editable}
+          blockId={node.attrs.databaseId ?? host.pageId}
+          groupBy={node.attrs.groupBy}
+          onSettingsChange={updateAttributes}
         />
       )}
     </NodeViewWrapper>
@@ -102,7 +107,9 @@ function AddRecord({
         type="button"
         ref={trigger}
         className={layout === "board" ? styles.newPage : styles.newButton}
-        onClick={() => setOpened(true)}
+        onClick={() => {
+          setOpened(true);
+        }}
       >
         <IconPlus size={15} aria-hidden="true" />
         {t(layout === "board" ? "New page" : "New")}
@@ -155,31 +162,38 @@ export function PageDatabase({
   spaceId,
   defaultLayout,
   editable,
+  blockId = pageId,
+  groupBy,
+  onSettingsChange,
 }: {
   pageId: string;
   spaceId: string;
   defaultLayout: Layout;
+  groupBy?: string;
+  blockId?: string;
+  onSettingsChange: (changes: { groupBy?: string; layout?: Layout }) => void;
   editable: boolean;
 }) {
   const { t } = useTranslation();
   const { spaceSlug } = useParams();
   const client = useQueryClient();
-  const [layout, setLayout] = useState(defaultLayout);
-  const [drag, setDrag] = useState<{
-    id: string;
-    over: RecordStatus | null;
-  } | null>(null);
-  const queryKey = ["page-database", spaceId, pageId];
+  const [preview, setPreview] = useState<Layout | null>(null);
+  const layout = preview ?? defaultLayout;
+  const rename = useUpdatePageMutation();
+  const [editingTitle, setEditingTitle] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState("");
+  const queryKey = ["page-database", spaceId, pageId, blockId];
   const query = useQuery({
     queryKey,
     queryFn: async () => {
-      const [result, { properties, cells }] = await Promise.all([
-        getAllSidebarPages({ pageId }),
-        getDatabaseProperties(pageId),
+      const [result, { titleProperty, properties, cells }] = await Promise.all([
+        getAllSidebarPages({ pageId, blockId }),
+        getDatabaseProperties(pageId, blockId),
       ]);
       return {
         records: result.pages.flatMap((page) => page.items),
         properties,
+        titleProperty,
         values: Object.fromEntries(
           cells.map(
             (cell) =>
@@ -192,67 +206,20 @@ export function PageDatabase({
   });
   const create = useCreatePageMutation();
   const refresh = () => client.invalidateQueries({ queryKey });
-  const move = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: RecordStatus }) =>
-      updatePage({ pageId: id, recordStatus: status }),
-    onSettled: refresh,
-  });
   const records = query.data?.records ?? [];
   const properties = query.data?.properties ?? [];
-  const cellValue = (recordId: string, propertyId: string) =>
+  const primary = query.data?.titleProperty ?? pageTitleProperty(blockId);
+  const columns = [primary, ...properties];
+  const group =
+    groupBy === "title"
+      ? primary
+      : properties.find((p) => p.id === (groupBy ?? legacyStatusPropertyId));
+  const cellValue = (recordId: string, propertyId: string): PropertyValue =>
     query.data?.values[recordId + "/" + propertyId] ?? null;
 
-  function setStatus(record: IPage, status: RecordStatus) {
-    if (
-      editable &&
-      record.canEdit &&
-      !move.isPending &&
-      (record.recordStatus ?? "todo") !== status
-    ) {
-      move.mutate({ id: record.id, status });
-    }
-  }
-
-  function statusOf(record: IPage) {
-    return move.isPending && move.variables?.id === record.id
-      ? move.variables.status
-      : (record.recordStatus ?? "todo");
-  }
-
-  function statusControl(record: IPage, compact = false) {
-    const status = statusOf(record);
-    const label = t("Status for {{title}}", {
-      title: record.title || t("Untitled"),
-    });
-    return (
-      <span
-        className={compact ? styles.cardMove : styles.statusTag}
-        data-state={status}
-        title={compact ? label : undefined}
-      >
-        {compact ? (
-          <IconArrowsLeftRight size={14} aria-hidden="true" />
-        ) : (
-          t(statuses[status])
-        )}
-        {editable && record.canEdit && (
-          <select
-            aria-label={label}
-            value={status}
-            disabled={move.isPending}
-            onChange={(event) =>
-              setStatus(record, event.currentTarget.value as RecordStatus)
-            }
-          >
-            {statusKeys.map((key) => (
-              <option key={key} value={key}>
-                {t(statuses[key])}
-              </option>
-            ))}
-          </select>
-        )}
-      </span>
-    );
+  async function renameRecord(record: IPage, title: string) {
+    await rename.mutateAsync({ pageId: record.id, title });
+    await refresh();
   }
 
   function recordLink(record: IPage) {
@@ -266,18 +233,29 @@ export function PageDatabase({
     );
   }
 
-  function addRecord(status: RecordStatus) {
+  function addRecord(value: PropertyValue = null, placement: Layout = layout) {
     return (
       editable && (
         <AddRecord
-          layout={layout}
-          pending={create.isPending}
+          layout={placement}
           create={async (title) => {
             await create.mutateAsync({
               spaceId,
               parentPageId: pageId,
               title,
-              recordStatus: status,
+              ...(blockId !== pageId && { teamDatabaseId: blockId }),
+              ...(layout === "board" &&
+              group &&
+              group.id !== blockId &&
+              value !== null
+                ? {
+                    initialCell: {
+                      id: group.id,
+                      revision: group.revision,
+                      value,
+                    },
+                  }
+                : {}),
             });
             await refresh();
           }}
@@ -305,8 +283,7 @@ export function PageDatabase({
               className={styles.viewTab}
               aria-pressed={layout === view}
               onClick={() => {
-                setDrag(null);
-                setLayout(view);
+                setPreview(view);
               }}
             >
               {view === "table" ? (
@@ -318,13 +295,77 @@ export function PageDatabase({
             </button>
           ))}
         </Group>
-        {layout === "table" && query.isSuccess && addRecord("todo")}
+        <Group gap="xs">
+          {editable && query.isSuccess && (
+            <Popover
+              position="bottom-end"
+              width={280}
+              shadow="md"
+              trapFocus
+              returnFocus
+            >
+              <Popover.Target>
+                <button
+                  type="button"
+                  className={styles.viewTab}
+                  aria-label={t("View settings")}
+                  title={t("View settings")}
+                >
+                  <IconAdjustmentsHorizontal size={17} />
+                </button>
+              </Popover.Target>
+              <Popover.Dropdown>
+                <Stack gap="sm">
+                  <Text fw={600} size="sm">
+                    {t("Layout")}
+                  </Text>
+                  <div className={styles.layoutPicker}>
+                    {(["table", "board"] as const).map((view) => (
+                      <button
+                        type="button"
+                        key={view}
+                        aria-pressed={layout === view}
+                        onClick={() => {
+                          onSettingsChange({ layout: view });
+                          setPreview(null);
+                        }}
+                      >
+                        {view === "table" ? (
+                          <IconTable size={20} />
+                        ) : (
+                          <IconLayoutKanban size={20} />
+                        )}
+                        {t(view === "table" ? "Table" : "Board")}
+                      </button>
+                    ))}
+                  </div>
+                  {layout === "board" && (
+                    <NativeSelect
+                      label={t("Group by")}
+                      value={group?.id ?? "none"}
+                      data={[
+                        { value: "none", label: t("None") },
+                        ...columns.map((p) => ({ value: p.id, label: p.name })),
+                      ]}
+                      onChange={(event) =>
+                        onSettingsChange({
+                          groupBy:
+                            event.currentTarget.value === blockId
+                              ? "title"
+                              : event.currentTarget.value,
+                        })
+                      }
+                    />
+                  )}
+                </Stack>
+              </Popover.Dropdown>
+            </Popover>
+          )}
+          {(layout === "table" || group?.id === blockId) &&
+            query.isSuccess &&
+            addRecord(null, "table")}
+        </Group>
       </div>
-      {move.isError && (
-        <Text role="alert" c="red">
-          {t("Could not update status")}
-        </Text>
-      )}
       {query.isPending ? (
         <Text>{t("Loading…")}</Text>
       ) : layout === "table" ? (
@@ -333,24 +374,13 @@ export function PageDatabase({
             <Table className={styles.grid} aria-label={t("Records")}>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>
-                    <span className={styles.readHeader}>
-                      <PropertyIcon kind="text" />
-                      {t("Title")}
-                    </span>
-                  </Table.Th>
-                  <Table.Th>
-                    <span className={styles.readHeader}>
-                      <PropertyIcon kind="select" />
-                      {t("Status")}
-                    </span>
-                  </Table.Th>
-                  {properties.map((property) => (
+                  {columns.map((property) => (
                     <Table.Th key={property.id}>
                       {editable ? (
                         <PropertyHeader
                           property={property}
                           pageId={pageId}
+                          blockId={blockId}
                           refresh={refresh}
                         />
                       ) : (
@@ -363,7 +393,12 @@ export function PageDatabase({
                   ))}
                   {editable && (
                     <Table.Th data-add-column>
-                      <PropertyHeader pageId={pageId} refresh={refresh} />
+                      <PropertyHeader
+                        showAddLabel={!properties.length}
+                        pageId={pageId}
+                        blockId={blockId}
+                        refresh={refresh}
+                      />
                     </Table.Th>
                   )}
                 </Table.Tr>
@@ -371,12 +406,75 @@ export function PageDatabase({
               <Table.Tbody>
                 {records.map((record) => (
                   <Table.Tr key={record.id}>
-                    <Table.Td>{recordLink(record)}</Table.Td>
-                    <Table.Td>{statusControl(record)}</Table.Td>
+                    <Table.Td>
+                      {editingTitle === record.id &&
+                      editable &&
+                      record.canEdit ? (
+                        <form
+                          onSubmit={async (event) => {
+                            event.preventDefault();
+                            try {
+                              await renameRecord(record, draftTitle.trim());
+                              setEditingTitle(null);
+                            } catch {
+                              /* Keep the draft while the error is visible. */
+                            }
+                          }}
+                        >
+                          <Group gap={4} wrap="nowrap">
+                            <TextInput
+                              size="xs"
+                              autoFocus
+                              aria-label={primary.name}
+                              value={draftTitle}
+                              onChange={(event) =>
+                                setDraftTitle(event.currentTarget.value)
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === "Escape")
+                                  setEditingTitle(null);
+                              }}
+                            />
+                            <Button
+                              size="compact-xs"
+                              type="submit"
+                              disabled={rename.isPending}
+                            >
+                              {t("Save")}
+                            </Button>
+                          </Group>
+                          {rename.isError && (
+                            <Text size="xs" c="red" role="alert">
+                              {t("Could not rename page")}
+                            </Text>
+                          )}
+                        </form>
+                      ) : (
+                        <div className={styles.recordName}>
+                          {recordLink(record)}
+                          {editable && record.canEdit && (
+                            <button
+                              type="button"
+                              aria-label={t("Rename page {{title}}", {
+                                title: record.title,
+                              })}
+                              onClick={() => {
+                                rename.reset();
+                                setDraftTitle(record.title ?? "");
+                                setEditingTitle(record.id);
+                              }}
+                            >
+                              <IconPencil size={14} />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </Table.Td>
                     {properties.map((property) => (
                       <Table.Td key={property.id + "/" + property.revision}>
                         <PropertyCell
                           pageId={pageId}
+                          blockId={blockId}
                           recordId={record.id}
                           title={record.title}
                           property={property}
@@ -394,127 +492,40 @@ export function PageDatabase({
           </div>
         </>
       ) : (
-        <div className={styles.board}>
-          {statusKeys.map((status) => {
-            const lane = records.filter(
-              (record) => statusOf(record) === status,
-            );
-            const over = editable && drag?.over === status;
-            const cards = over
-              ? records.filter(
-                  (record) =>
-                    statusOf(record) === status || record.id === drag.id,
-                )
-              : lane;
-            return (
-              <section
-                key={status}
-                aria-label={t(statuses[status])}
-                data-state={status}
-                data-over={over || undefined}
-                onDragOver={(event) => {
-                  if (
-                    !drag ||
-                    !editable ||
-                    move.isPending ||
-                    !event.dataTransfer.types.includes(dragType)
-                  )
-                    return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const target = lane.some((record) => record.id === drag.id)
-                    ? null
-                    : status;
-                  event.dataTransfer.dropEffect = target ? "move" : "none";
-                  if (drag.over !== target) setDrag({ ...drag, over: target });
-                }}
-                onDragLeave={(event) => {
-                  if (
-                    over &&
-                    !event.currentTarget.contains(
-                      event.relatedTarget instanceof Node
-                        ? event.relatedTarget
-                        : null,
-                    )
-                  ) {
-                    setDrag((current) =>
-                      current?.over === status
-                        ? { ...current, over: null }
-                        : current,
-                    );
-                  }
-                }}
-                onDrop={(event) => {
-                  if (!event.dataTransfer.types.includes(dragType)) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const id = event.dataTransfer.getData(dragType);
-                  const record = records.find((item) => item.id === id);
-                  setDrag(null);
-                  if (drag?.id === id && record) setStatus(record, status);
-                }}
-              >
-                <div className={styles.laneHeader}>
-                  <span className={styles.statusTag} data-state={status}>
-                    {t(statuses[status])}
-                  </span>
-                  <span>{lane.length}</span>
-                </div>
-                {cards.map((record) =>
-                  over && record.id === drag.id ? (
-                    <div
-                      key={record.id}
-                      aria-hidden="true"
-                      className={styles.dropPreview}
-                    >
-                      {record.title || t("Untitled")}
-                    </div>
-                  ) : (
-                    <Paper
-                      key={record.id}
-                      className={styles.card}
-                      withBorder
-                      p="xs"
-                      draggable={editable && record.canEdit && !move.isPending}
-                      data-dragging={drag?.id === record.id || undefined}
-                      onDragStart={(event) => {
-                        if (!editable || !record.canEdit || move.isPending) {
-                          event.preventDefault();
-                          return;
-                        }
-                        event.stopPropagation();
-                        event.dataTransfer.setData(dragType, record.id);
-                        event.dataTransfer.effectAllowed = "move";
-                        setDrag({ id: record.id, over: null });
-                      }}
-                      onDragEnd={() => setDrag(null)}
-                    >
-                      {recordLink(record)}
-                      {properties.map((property) => {
-                        const value = cellValue(record.id, property.id);
-                        return (
-                          value !== null && (
-                            <Text key={property.id} size="xs" c="dimmed">
-                              {property.name} · {displayValue(value)}
-                            </Text>
-                          )
-                        );
-                      })}
-                      {editable &&
-                        record.canEdit &&
-                        statusControl(record, true)}
-                    </Paper>
-                  ),
-                )}
-                {addRecord(status)}
-              </section>
-            );
-          })}
-          <VisuallyHidden role="status">
-            {drag?.over &&
-              t("Move to {{status}}", { status: t(statuses[drag.over]) })}
-          </VisuallyHidden>
-        </div>
+        <DatabaseBoard
+          key={group ? group.id + "/" + group.revision : "none"}
+          records={records}
+          group={group}
+          editable={editable}
+          valueOf={(record) =>
+            group?.id === blockId
+              ? record.title || null
+              : group
+                ? cellValue(record.id, group.id)
+                : null
+          }
+          save={async (record, value, previous) => {
+            if (!group) return;
+            if (group.id === blockId)
+              await renameRecord(record, String(value ?? ""));
+            else {
+              await setDatabaseCell(
+                pageId,
+                blockId,
+                record.id,
+                group,
+                value,
+                previous,
+              );
+              await refresh();
+            }
+          }}
+          refresh={refresh}
+          recordLink={recordLink}
+          properties={properties}
+          cellValue={cellValue}
+          addRecord={group?.id === blockId ? () => null : addRecord}
+        />
       )}
     </Stack>
   );
