@@ -13,6 +13,8 @@ import {
   ArrayMaxSize,
   IsArray,
   IsIn,
+  IsBoolean,
+  IsObject,
   IsInt,
   IsOptional,
   IsString,
@@ -25,15 +27,23 @@ import { randomUUID } from 'node:crypto';
 import { InjectKysely } from 'nestjs-kysely';
 import { sql } from 'kysely';
 import {
+  acceptsDefinition,
   acceptsPropertyValue,
   isChoiceProperty,
+  newChoices,
+  convertChoiceValue,
   pageTitleProperty,
   propertyKinds,
   type PropertyKind,
+  type PropertySettings,
   type RecordProperty,
   type PropertyValue,
 } from '@docmost/editor-ext';
 import { PageRepo } from '@docmost/db/repos/page/page.repo';
+import {
+  validateDatabaseValue,
+  validateWorkspaceMembers,
+} from './services/database-value';
 import { PagePermissionRepo } from '@docmost/db/repos/page/page-permission.repo';
 import { KyselyDB } from '@docmost/db/types/kysely.types';
 import { User } from '@docmost/db/types/entity.types';
@@ -62,12 +72,14 @@ class SavePropertyDto extends DatabaseDto {
   @IsString({ each: true })
   @MaxLength(80, { each: true })
   options: string[];
+  @IsOptional() @IsObject() settings?: PropertySettings;
 }
 
 class CellDto extends PropertyDto {
   @IsUUID() recordId: string;
   @Allow() value: unknown;
   @Allow() previous: unknown;
+  @IsOptional() @IsBoolean() addChoices?: boolean;
 }
 
 @UseGuards(JwtAuthGuard)
@@ -96,7 +108,7 @@ export class TeamDatabaseController {
     const parent = await this.authorize(dto.pageId, user, false);
     const blockId = dto.blockId?.toLowerCase() ?? parent.id;
     const { rows: properties } = await sql<RecordProperty>`
-      SELECT id, name, kind, options, revision FROM team_database_properties
+      SELECT id, name, kind, options, settings, revision FROM team_database_properties
       WHERE database_id = ${parent.id} AND block_id = ${blockId} ORDER BY created_at, id
     `.execute(this.db);
     const titleProperty =
@@ -115,7 +127,32 @@ export class TeamDatabaseController {
         AND COALESCE(pages.team_database_id, pages.parent_page_id) = c.block_id AND pages.space_id = ${parent.spaceId}
         AND pages.deleted_at IS NULL AND ${this.permissions.canUserAccessPageExpression(user.id)}
     `.execute(this.db);
-    return { titleProperty, properties: columns, cells };
+    // Resolve only user IDs referenced by cells the viewer can read.
+    const personColumns = new Set(
+      columns.filter((p) => p.kind === 'person').map((p) => p.id),
+    );
+    const ids = [
+      ...new Set(
+        cells.flatMap((c) =>
+          personColumns.has(c.propertyId) && Array.isArray(c.value)
+            ? c.value
+            : [],
+        ),
+      ),
+    ];
+    const people = ids.length
+      ? (
+          await sql<{ id: string; name: string }>`
+      SELECT id, name FROM users WHERE workspace_id = ${parent.workspaceId}
+      AND deleted_at IS NULL AND id = ANY(${ids}::uuid[])`.execute(this.db)
+        ).rows
+      : [];
+    return {
+      titleProperty,
+      properties: columns,
+      cells,
+      people: Object.fromEntries(people.map((p) => [p.id, p.name])),
+    };
   }
 
   @Post('save-property')
@@ -126,17 +163,8 @@ export class TeamDatabaseController {
     const blockId = dto.blockId?.toLowerCase() ?? parent.id;
     const name = dto.name.trim();
     const options = dto.options.map((item) => item.trim());
-    if (!name) throw new BadRequestException('Choose a different column name');
-    const hasOptions = options.length > 0;
-    if (
-      isChoiceProperty(dto.kind) !== hasOptions ||
-      options.some((item) => !item) ||
-      new Set(options).size !== options.length
-    ) {
-      throw new BadRequestException(
-        'Enter unique, nonempty choices for select columns',
-      );
-    }
+    if (!name || name.includes('\0'))
+      throw new BadRequestException('Choose a different column name');
     const id = dto.id?.toLowerCase() ?? randomUUID();
     await this.db.transaction().execute(async (trx) => {
       const current = await this.pages.findById(parent.id, {
@@ -159,8 +187,13 @@ export class TeamDatabaseController {
       if (duplicate.rows.length)
         throw new ConflictException('A column already has this name');
       if (!dto.id) {
-        await sql`INSERT INTO team_database_properties (database_id, block_id, id, name, kind, options)
-          VALUES (${parent.id}, ${blockId}, ${id}, ${name}, ${dto.kind}, ${JSON.stringify(options)}::text::jsonb)`.execute(
+        const settings = dto.settings === undefined ? {} : dto.settings;
+        if (!acceptsDefinition({ kind: dto.kind, options, settings }))
+          throw new BadRequestException(
+            'Invalid choices or settings for this property type',
+          );
+        await sql`INSERT INTO team_database_properties (database_id, block_id, id, name, kind, options, settings)
+          VALUES (${parent.id}, ${blockId}, ${id}, ${name}, ${dto.kind}, ${JSON.stringify(options)}::text::jsonb, ${JSON.stringify(settings)}::text::jsonb)`.execute(
           trx,
         );
         return;
@@ -168,15 +201,27 @@ export class TeamDatabaseController {
       const {
         rows: [old],
       } =
-        await sql<RecordProperty>`SELECT kind, options, revision FROM team_database_properties
+        await sql<RecordProperty>`SELECT id, name, kind, options, settings, revision FROM team_database_properties
         WHERE database_id = ${parent.id} AND block_id = ${blockId} AND id = ${id} FOR UPDATE`.execute(
           trx,
         );
       if (!old || old.revision !== dto.revision)
         throw new ConflictException('Column changed. Reopen its settings');
+      const settings: PropertySettings =
+        dto.settings === undefined
+          ? old.kind === dto.kind
+            ? old.settings
+            : {}
+          : dto.settings;
+      const definition = { kind: dto.kind, options, settings };
+      if (!acceptsDefinition(definition))
+        throw new BadRequestException(
+          'Invalid choices or settings for this property type',
+        );
       if (
         old.kind !== dto.kind ||
-        old.options.some((option) => !options.includes(option))
+        old.options.some((option) => !options.includes(option)) ||
+        (dto.kind === 'person' && settings?.personLimit === 1)
       ) {
         const { rows } = await sql<{
           value: PropertyValue;
@@ -187,16 +232,48 @@ export class TeamDatabaseController {
         if (
           rows.some(
             ({ value }) =>
-              !acceptsPropertyValue({ kind: dto.kind, options }, value),
+              !acceptsPropertyValue(
+                definition,
+                convertChoiceValue(old.kind, dto.kind, value),
+              ),
           )
         ) {
           throw new ConflictException(
             'Existing cells do not fit this definition. Clear or update those cells first',
           );
         }
+        if (dto.kind === 'person' && old.kind !== 'person') {
+          const ids = [
+            ...new Set(
+              rows.flatMap((row) =>
+                Array.isArray(row.value) ? row.value : [],
+              ),
+            ),
+          ];
+          await validateWorkspaceMembers(trx, parent.workspaceId, ids);
+        }
+        if (
+          old.kind !== dto.kind &&
+          isChoiceProperty(old.kind) &&
+          isChoiceProperty(dto.kind)
+        ) {
+          const scope = sql`database_id = ${parent.id} AND block_id = ${blockId} AND property_id = ${id}`;
+          if (dto.kind === 'multi-select')
+            await sql`UPDATE team_database_cells SET value = jsonb_build_array(value) WHERE ${scope}`.execute(
+              trx,
+            );
+          else if (old.kind === 'multi-select') {
+            await sql`DELETE FROM team_database_cells WHERE ${scope} AND value = '[]'::jsonb`.execute(
+              trx,
+            );
+            await sql`UPDATE team_database_cells SET value = value->0 WHERE ${scope}`.execute(
+              trx,
+            );
+          }
+        }
       }
       await sql`UPDATE team_database_properties SET name = ${name}, kind = ${dto.kind},
-        options = ${JSON.stringify(options)}::text::jsonb, revision = revision + 1
+        options = ${JSON.stringify(options)}::text::jsonb, settings = ${JSON.stringify(settings)}::text::jsonb, revision = revision + 1
         WHERE database_id = ${parent.id} AND block_id = ${blockId} AND id = ${id}`.execute(
         trx,
       );
@@ -246,14 +323,25 @@ export class TeamDatabaseController {
       }
       const {
         rows: [property],
-      } = await sql<RecordProperty>`SELECT kind, options, revision
-        FROM team_database_properties WHERE database_id = ${parent.id} AND block_id = ${blockId} AND id = ${dto.id} FOR SHARE`.execute(
-        trx,
-      );
+      } =
+        await sql<RecordProperty>`SELECT id, name, kind, options, settings, revision
+        FROM team_database_properties WHERE database_id = ${parent.id} AND block_id = ${blockId} AND id = ${dto.id}
+        ${dto.addChoices ? sql`FOR UPDATE` : sql`FOR SHARE`}`.execute(trx);
       if (!property || property.revision !== dto.revision)
         throw new ConflictException('Column changed. Refresh the table');
-      if (!acceptsPropertyValue(property, dto.value))
-        throw new BadRequestException('Invalid value for this column');
+      if (dto.addChoices && isChoiceProperty(property.kind)) {
+        const extra = newChoices(property, dto.value);
+        if (extra.length) {
+          property.options = [...property.options, ...extra];
+          if (!acceptsDefinition(property))
+            throw new BadRequestException('Invalid new choices');
+          await sql`UPDATE team_database_properties SET options = ${JSON.stringify(property.options)}::text::jsonb,
+            revision = revision + 1 WHERE database_id = ${parent.id} AND block_id = ${blockId} AND id = ${dto.id}`.execute(
+            trx,
+          );
+        }
+      }
+      await validateDatabaseValue(trx, parent.workspaceId, property, dto.value);
       const {
         rows: [cell],
       } = await sql<{
@@ -280,6 +368,11 @@ export class TeamDatabaseController {
           trx,
         );
       }
+      await trx
+        .updateTable('pages')
+        .set({ lastUpdatedById: user.id, updatedAt: new Date() })
+        .where('id', '=', record.id)
+        .execute();
     });
   }
 }

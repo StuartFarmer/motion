@@ -59,7 +59,8 @@ import {
   INTERNAL_LINK_REGEX,
   extractPageSlugId,
 } from '../../../integrations/export/utils';
-import { acceptsPropertyValue, markdownToHtml, type RecordProperty } from '@docmost/editor-ext';
+import { markdownToHtml, type RecordProperty } from '@docmost/editor-ext';
+import { validateDatabaseValue } from './database-value';
 import { WatcherService } from '../../watcher/watcher.service';
 import { sql } from 'kysely';
 import { TransclusionService } from '../transclusion/transclusion.service';
@@ -130,7 +131,7 @@ export class PageService {
     const cell = createPageDto.initialCell;
     if (createPageDto.teamDatabaseId && !createPageDto.parentPageId)
       throw new BadRequestException('A database record requires a parent page');
-    if (cell && !trx) {
+    if ((cell || createPageDto.parentPageId) && !trx) {
       return this.db.transaction().execute((transaction) =>
         this.create(userId, workspaceId, createPageDto, transaction, isBase),
       );
@@ -159,12 +160,11 @@ export class PageService {
     if (cell) {
       if (!parentPageId || cell.id.toLowerCase() === blockId)
         throw new BadRequestException('Choose a database property');
-      const { rows: [property] } = await sql<RecordProperty>`SELECT kind, options, revision
+      const { rows: [property] } = await sql<RecordProperty>`SELECT id, name, kind, options, settings, revision
         FROM team_database_properties WHERE database_id = ${parentPageId} AND block_id = ${blockId} AND id = ${cell.id} FOR SHARE`.execute(trx);
       if (!property || property.revision !== cell.revision)
         throw new ConflictException('Column changed. Refresh the board');
-      if (cell.value === null || !acceptsPropertyValue(property, cell.value))
-        throw new BadRequestException('Invalid value for this column');
+      await validateDatabaseValue(trx, workspaceId, property, cell.value);
     }
 
     let content = undefined;
@@ -204,7 +204,17 @@ export class PageService {
       ydoc,
     }, trx);
 
-    if (cell) {
+    if (parentPageId) {
+      // Defaults are snapshots at creation. A later edit to the column only affects new pages.
+      await sql`INSERT INTO team_database_cells (database_id, block_id, property_id, record_id, value)
+        SELECT database_id, block_id, id, ${page.id},
+          CASE WHEN kind = 'status' THEN settings->'defaultStatus' ELSE jsonb_build_array(${userId}::text) END
+        FROM team_database_properties WHERE database_id = ${parentPageId} AND block_id = ${blockId}
+          AND id IS DISTINCT FROM ${cell?.id ?? null}::uuid
+          AND ((kind = 'status' AND settings ? 'defaultStatus') OR (kind = 'person' AND settings->>'personDefault' = 'creator'))
+        FOR SHARE`.execute(trx);
+    }
+    if (cell && cell.value !== null) {
       await sql`INSERT INTO team_database_cells (database_id, block_id, property_id, record_id, value)
         VALUES (${parentPageId}, ${blockId}, ${cell.id}, ${page.id}, ${JSON.stringify(cell.value)}::text::jsonb)`.execute(trx);
     }
@@ -524,6 +534,8 @@ export class PageService {
         'deletedAt',
       ])
       .select((eb) => this.pageRepo.withHasChildren(eb))
+      .$if(!!blockId, qb => qb.select(['createdAt', 'lastUpdatedById'])
+        .select(eb => [this.pageRepo.withCreator(eb), this.pageRepo.withLastUpdatedBy(eb)]))
       .where('deletedAt', 'is', null)
       .where('spaceId', '=', spaceId);
 
@@ -1032,9 +1044,9 @@ export class PageService {
       const mapping = sql`SELECT key::uuid AS old_id, value::uuid AS new_id
         FROM jsonb_each_text(${JSON.stringify(Object.fromEntries(copiedIds))}::text::jsonb)`;
       await sql`WITH copies AS (${mapping}), cloned_properties AS (
-        INSERT INTO team_database_properties (database_id, block_id, id, name, kind, options, created_at)
+        INSERT INTO team_database_properties (database_id, block_id, id, name, kind, options, settings, created_at)
         SELECT copies.new_id, CASE WHEN p.block_id = p.database_id THEN copies.new_id ELSE p.block_id END,
-          CASE WHEN p.id = p.database_id AND p.block_id = p.database_id THEN copies.new_id ELSE p.id END, p.name, p.kind, p.options, p.created_at
+          CASE WHEN p.id = p.database_id AND p.block_id = p.database_id THEN copies.new_id ELSE p.id END, p.name, p.kind, p.options, p.settings, p.created_at
         FROM team_database_properties p JOIN copies ON copies.old_id = p.database_id
         RETURNING database_id, block_id, id
       )
