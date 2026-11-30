@@ -46,6 +46,8 @@ import {
 import {
   legacyStatusPropertyId,
   pageTitleProperty,
+  pageField,
+  type RecordProperty,
   type PropertyValue,
 } from "@docmost/editor-ext";
 import { DatabaseBoard } from "./database-board";
@@ -124,12 +126,20 @@ export function PageDatabase({
   const query = useQuery({
     queryKey,
     queryFn: async () => {
-      const [result, { titleProperty, properties, cells }] = await Promise.all([
-        getAllSidebarPages({ pageId, blockId }),
-        getDatabaseProperties(pageId, blockId),
-      ]);
+      const [result, { titleProperty, properties, cells, people = {} }] =
+        await Promise.all([
+          getAllSidebarPages({ pageId, blockId }),
+          getDatabaseProperties(pageId, blockId),
+        ]);
+      const records = result.pages.flatMap((page) => page.items);
+      const names = { ...people };
+      for (const record of records) {
+        for (const actor of [record.creator, record.lastUpdatedBy])
+          if (actor) names[actor.id] = actor.name;
+      }
       return {
-        records: result.pages.flatMap((page) => page.items),
+        records,
+        people: names,
         properties,
         titleProperty,
         values: Object.fromEntries(
@@ -152,8 +162,15 @@ export function PageDatabase({
     groupBy === "title"
       ? primary
       : properties.find((p) => p.id === (groupBy ?? legacyStatusPropertyId));
-  const cellValue = (recordId: string, propertyId: string): PropertyValue =>
-    query.data?.values[recordId + "/" + propertyId] ?? null;
+  const groupIsComputed = group && !!pageField(group.kind);
+  function cellValue(record: IPage, property: RecordProperty): PropertyValue {
+    const source = pageField(property.kind);
+    if (source) {
+      const value = record[source];
+      return value instanceof Date ? value.toISOString() : (value ?? null);
+    }
+    return query.data?.values[record.id + "/" + property.id] ?? null;
+  }
 
   async function renameRecord(record: IPage, title: string) {
     await rename.mutateAsync({ pageId: record.id, title });
@@ -201,19 +218,24 @@ export function PageDatabase({
       finish={async (title) => {
         setDraft((current) => (current === activeDraft ? null : current));
         if (!title) return;
-        const value =
-          layout === "board" && group && group.id !== blockId
-            ? movedValue(group, null, null, activeDraft.lane)
-            : null;
+        const initialCell =
+          layout === "board" &&
+          group &&
+          group.id !== blockId &&
+          !groupIsComputed
+            ? {
+                id: group.id,
+                revision: group.revision,
+                value: movedValue(group, null, null, activeDraft.lane),
+              }
+            : undefined;
         try {
           await create.mutateAsync({
             spaceId,
             parentPageId: pageId,
             title,
             ...(blockId !== pageId && { teamDatabaseId: blockId }),
-            ...(value !== null && {
-              initialCell: { id: group.id, revision: group.revision, value },
-            }),
+            ...(initialCell && { initialCell }),
           });
         } catch {
           // The mutation reports the error. Restore the name when this lane is reopened.
@@ -328,7 +350,9 @@ export function PageDatabase({
           )}
           {editable &&
             query.isSuccess &&
-            (layout === "table" || group?.id === blockId) && (
+            (layout === "table" ||
+              group?.id === blockId ||
+              groupIsComputed) && (
               <button
                 type="button"
                 className={styles.newButton}
@@ -454,7 +478,8 @@ export function PageDatabase({
                           recordId={record.id}
                           title={record.title}
                           property={property}
-                          value={cellValue(record.id, property.id)}
+                          value={cellValue(record, property)}
+                          people={query.data?.people}
                           editable={editable && record.canEdit}
                           refresh={refresh}
                         />
@@ -483,7 +508,7 @@ export function PageDatabase({
             group?.id === blockId
               ? record.title || null
               : group
-                ? cellValue(record.id, group.id)
+                ? cellValue(record, group)
                 : null
           }
           save={async (record, value, previous) => {
@@ -505,8 +530,13 @@ export function PageDatabase({
           refresh={refresh}
           recordLink={recordLink}
           properties={properties}
+          people={query.data?.people}
           cellValue={cellValue}
-          openDraft={editable && group?.id !== blockId ? openDraft : undefined}
+          openDraft={
+            editable && group?.id !== blockId && !groupIsComputed
+              ? openDraft
+              : undefined
+          }
           draftLane={activeDraft?.lane}
           formId={formId}
           draftForm={draftForm}

@@ -3,8 +3,6 @@ import {
   Checkbox,
   Group,
   Popover,
-  MultiSelect,
-  NativeSelect,
   Stack,
   Text,
   Textarea,
@@ -16,9 +14,18 @@ import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   acceptsPropertyValue,
+  acceptsDefinition,
+  changePropertyKind,
+  type PropertyDefinition,
+  formatDate,
+  pageField,
+  propertyTypes,
   isChoiceProperty,
+  hasOptions,
+  newChoices,
   propertyKinds,
   type PropertyKind,
+  type PropertySettings as Settings,
   type PropertyValue,
   type RecordProperty,
 } from "@docmost/editor-ext";
@@ -34,13 +41,32 @@ import {
   IconLink,
   IconList,
   IconPlus,
+  IconAt,
+  IconPhone,
+  IconMathFunction,
+  IconUsers,
+  IconClock,
+  IconCircleDot,
+  IconPencil,
 } from "@tabler/icons-react";
 import styles from "./database.module.css";
 import api from "@/lib/api-client";
+import {
+  ChoicePropertyInput,
+  ChoicePropertySettings,
+  ChoicePropertyValue,
+} from "./property-choice";
+import { DatePropertyInput, DatePropertySettings } from "./property-date";
+import {
+  NumberPropertyValue,
+  NumberPropertySettings,
+  TextPropertyValue,
+} from "./property-scalar";
 
 type PropertyData = {
   titleProperty: RecordProperty;
   properties: RecordProperty[];
+  people?: Record<string, string>;
   cells: { recordId: string; propertyId: string; value: PropertyValue }[];
 };
 
@@ -69,30 +95,14 @@ export function setDatabaseCell(
     revision: property.revision,
     value,
     previous,
+    ...(newChoices(property, value).length && { addChoices: true }),
   });
 }
-
-const labels: Record<PropertyKind, string> = {
-  text: "Text",
-  number: "Number",
-  date: "Date",
-  checkbox: "Checkbox",
-  url: "URL",
-  select: "Select",
-  "multi-select": "Multi-select",
-};
 
 function errorText(error: unknown, fallback: string) {
   const message = (error as { response?: { data?: { message?: unknown } } })
     ?.response?.data?.message;
   return typeof message === "string" ? message : fallback;
-}
-
-export function displayValue(value: PropertyValue) {
-  if (value === null || value === undefined) return "—";
-  if (Array.isArray(value)) return value.join(", ");
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  return String(value);
 }
 
 const typeIcons = {
@@ -103,7 +113,16 @@ const typeIcons = {
   url: IconLink,
   select: IconChevronDown,
   "multi-select": IconList,
-};
+  status: IconCircleDot,
+  person: IconUsers,
+  email: IconAt,
+  phone: IconPhone,
+  formula: IconMathFunction,
+  "created-time": IconClock,
+  "edited-time": IconClock,
+  "created-by": IconUsers,
+  "edited-by": IconUsers,
+} satisfies Record<PropertyKind, typeof IconList>;
 
 export function PropertyIcon({ kind }: { kind: PropertyKind }) {
   const Icon = typeIcons[kind];
@@ -267,9 +286,14 @@ function PropertySettings({
   setName: (name: string) => void;
 }) {
   const { t } = useTranslation();
-  const [kind, setKind] = useState<PropertyKind>(property?.kind ?? "text");
-  const [choices, setChoices] = useState(property?.options.join("\n") ?? "");
-  const [pane, setPane] = useState<"main" | "types" | "choices" | "delete">(
+  const [definition, setDefinition] = useState<PropertyDefinition>(
+    property ?? { kind: "text", options: [] },
+  );
+  const { kind, options: choices, settings = {} } = definition;
+  function setSettings(settings: Settings) {
+    setDefinition({ ...definition, settings });
+  }
+  const [pane, setPane] = useState<"main" | "types" | "delete">(
     property ? "main" : "types",
   );
   const changeTypeButton = useRef<HTMLButtonElement>(null);
@@ -278,9 +302,11 @@ function PropertySettings({
     !property ||
     name.trim() !== property.name ||
     property.kind !== kind ||
-    (isChoiceProperty(kind) && choices !== property.options.join("\n"));
+    JSON.stringify(choices) !== JSON.stringify(property.options) ||
+    JSON.stringify(settings) !== JSON.stringify(property.settings ?? {});
+  const valid = acceptsDefinition(definition);
   const save = useMutation({
-    mutationFn: (next: PropertyKind | "delete") => {
+    mutationFn: (next: PropertyDefinition | "delete") => {
       const identity = {
         pageId,
         blockId,
@@ -292,13 +318,11 @@ function PropertySettings({
       return api.post("/team-databases/save-property", {
         ...identity,
         name: name.trim(),
-        kind: next,
-        options: isChoiceProperty(next)
-          ? choices
-              .split("\n")
-              .map((s) => s.trim())
-              .filter(Boolean)
-          : [],
+        kind: next.kind,
+        options: next.options,
+        ...((Object.keys(next.settings ?? {}).length || property?.settings) && {
+          settings: next.settings ?? {},
+        }),
       });
     },
     onSuccess: async () => {
@@ -311,8 +335,14 @@ function PropertySettings({
       id={formId}
       onSubmit={(event) => {
         event.preventDefault();
-        if (dirty && name.trim() && !save.isPending && pane !== "delete")
-          save.mutate(kind);
+        if (
+          valid &&
+          dirty &&
+          name.trim() &&
+          !save.isPending &&
+          pane !== "delete"
+        )
+          save.mutate(definition);
       }}
     >
       <Stack gap="xs">
@@ -345,20 +375,9 @@ function PropertySettings({
             >
               <IconSwitchHorizontal size={16} />
               {t("Change type")}
-              <span>{t(labels[kind])}</span>
+              <span>{t(propertyTypes[kind].label)}</span>
               <IconChevronRight size={14} />
             </button>
-            {isChoiceProperty(kind) && (
-              <button
-                type="button"
-                className={styles.action}
-                aria-expanded={pane === "choices"}
-                onClick={() => setPane(pane === "choices" ? "main" : "choices")}
-              >
-                <IconList size={16} />
-                {t("Edit choices")}
-              </button>
-            )}
           </div>
         )}
         {pane === "types" && (
@@ -379,31 +398,58 @@ function PropertySettings({
                   aria-pressed={kind === value}
                   className={styles.typeOption}
                   onClick={() => {
-                    setKind(value);
+                    const next = changePropertyKind(definition, value);
+                    setDefinition(next);
                     if (!property && !isChoiceProperty(value) && name.trim())
-                      save.mutate(value);
+                      save.mutate(next);
                     if (property) {
-                      setPane(isChoiceProperty(value) ? "choices" : "main");
+                      setPane("main");
                       changeTypeButton.current?.focus();
                     }
                   }}
                 >
                   <PropertyIcon kind={value} />
-                  {t(labels[value])}
+                  {t(propertyTypes[value].label)}
                 </button>
               ))}
             </div>
           </div>
         )}
-        {isChoiceProperty(kind) && (!property || pane === "choices") && (
-          <Textarea
-            label={t("Choices (one per line)")}
-            autosize
-            minRows={3}
-            required
-            value={choices}
-            onChange={(event) => setChoices(event.currentTarget.value)}
-          />
+        {!isTitle && pane !== "delete" && (!property || pane === "main") && (
+          <>
+            {(isChoiceProperty(kind) || kind === "person") && (
+              <ChoicePropertySettings
+                key={kind}
+                kind={kind}
+                options={choices}
+                settings={settings}
+                onChange={(options, config) => {
+                  setDefinition({ kind, options, settings: config });
+                }}
+              />
+            )}
+            {propertyTypes[kind].atom === "datetime" && (
+              <DatePropertySettings
+                settings={settings}
+                onChange={setSettings}
+              />
+            )}
+            {kind === "number" && (
+              <NumberPropertySettings
+                settings={settings}
+                onChange={setSettings}
+              />
+            )}
+            {kind === "url" && (
+              <Checkbox
+                label={t("Show full URL")}
+                checked={!!settings.showFullUrl}
+                onChange={(event) =>
+                  setSettings({ showFullUrl: event.currentTarget.checked })
+                }
+              />
+            )}
+          </>
         )}
         {save.isError && (
           <Text role="alert" c="red">
@@ -425,11 +471,7 @@ function PropertySettings({
           <Button
             type="submit"
             size="xs"
-            disabled={
-              !name.trim() ||
-              save.isPending ||
-              (isChoiceProperty(kind) && !choices.trim())
-            }
+            disabled={!name.trim() || save.isPending || !valid}
           >
             {t("Save column")}
           </Button>
@@ -459,6 +501,61 @@ function PropertySettings({
   );
 }
 
+export function PropertyContent({
+  property,
+  value,
+  people = {},
+}: {
+  property: RecordProperty;
+  value: PropertyValue;
+  people?: Record<string, string>;
+}) {
+  const { t } = useTranslation();
+  if (value === null || value === undefined) return <>—</>;
+  switch (property.kind) {
+    case "number":
+      return (
+        <NumberPropertyValue
+          value={Number(value)}
+          settings={property.settings}
+        />
+      );
+    case "date":
+    case "created-time":
+    case "edited-time":
+      return <>{formatDate(String(value), property.settings)}</>;
+    case "select":
+    case "multi-select":
+    case "status":
+    case "person":
+      return (
+        <ChoicePropertyValue {...property} value={value} people={people} />
+      );
+    case "created-by":
+    case "edited-by":
+      return (
+        <ChoicePropertyValue
+          kind="person"
+          options={[]}
+          value={value}
+          people={people}
+        />
+      );
+    case "checkbox":
+      return <>{value ? t("Yes") : t("No")}</>;
+    default:
+      return (
+        <TextPropertyValue
+          kind={property.kind}
+          value={String(value)}
+          showFullUrl={
+            property.kind === "url" && property.settings?.showFullUrl
+          }
+        />
+      );
+  }
+}
+
 export function PropertyCell({
   pageId,
   blockId,
@@ -467,6 +564,7 @@ export function PropertyCell({
   property,
   value,
   editable,
+  people,
   refresh,
 }: {
   pageId: string;
@@ -476,6 +574,7 @@ export function PropertyCell({
   property: RecordProperty;
   value: PropertyValue;
   editable: boolean;
+  people?: Record<string, string>;
   refresh: () => Promise<unknown>;
 }) {
   const { t } = useTranslation();
@@ -486,6 +585,7 @@ export function PropertyCell({
       <CellEditor
         property={property}
         value={value}
+        people={people}
         label={label}
         close={() => setEditing(false)}
         commit={async (next, previous) => {
@@ -502,21 +602,22 @@ export function PropertyCell({
       />
     );
   }
-  const formatted =
-    isChoiceProperty(property.kind) && value !== null ? (
-      <span className={styles.tags}>
-        {(Array.isArray(value) ? value : [String(value)]).map((choice) => (
-          <span
-            key={choice}
-            className={styles.tag}
-            data-color={property.options.indexOf(choice) % 5}
-          >
-            {choice}
-          </span>
-        ))}
-      </span>
-    ) : (
-      displayValue(value)
+  const formatted = (
+    <PropertyContent property={property} value={value} people={people} />
+  );
+  if (pageField(property.kind)) return formatted;
+  if (editable && value && ["url", "email", "phone"].includes(property.kind))
+    return (
+      <div className={styles.recordName}>
+        {formatted}
+        <button
+          type="button"
+          aria-label={label}
+          onClick={() => setEditing(true)}
+        >
+          <IconPencil size={14} />
+        </button>
+      </div>
     );
   return editable ? (
     <UnstyledButton
@@ -536,12 +637,14 @@ export function PropertyCell({
 function CellEditor({
   property,
   value,
+  people,
   label,
   close,
   commit,
 }: {
   property: RecordProperty;
   value: PropertyValue;
+  people?: Record<string, string>;
   label: string;
   close: () => void;
   commit: (next: PropertyValue, previous: PropertyValue) => Promise<void>;
@@ -556,12 +659,18 @@ function CellEditor({
   let next = draft;
   if (draft === "" || (Array.isArray(draft) && draft.length === 0)) next = null;
   else if (property.kind === "number" && draft !== null) next = Number(draft);
+  const extra = newChoices(property, next);
+  const definition = extra.length
+    ? { ...property, options: [...property.options, ...extra] }
+    : property;
+  const valid =
+    acceptsPropertyValue(definition, next) &&
+    (!extra.length || acceptsDefinition(definition));
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (!save.isPending && acceptsPropertyValue(property, next))
-          save.mutate(next);
+        if (!save.isPending && valid) save.mutate(next);
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !save.isPending) {
@@ -571,22 +680,21 @@ function CellEditor({
       }}
     >
       <Stack gap={4} miw={160}>
-        {property.kind === "multi-select" ? (
-          <MultiSelect
-            autoFocus
-            aria-label={label}
-            data={property.options}
-            value={Array.isArray(draft) ? draft : []}
+        {hasOptions(property) || property.kind === "person" ? (
+          <ChoicePropertyInput
+            kind={property.kind}
+            options={property.options}
+            settings={property.settings}
+            value={draft}
             onChange={setDraft}
-            clearable
+            label={label}
+            people={people}
           />
-        ) : property.kind === "select" ? (
-          <NativeSelect
-            autoFocus
-            aria-label={label}
-            data={["", ...property.options]}
+        ) : property.kind === "date" ? (
+          <DatePropertyInput
+            label={label}
             value={String(draft ?? "")}
-            onChange={(event) => setDraft(event.currentTarget.value)}
+            onChange={setDraft}
           />
         ) : property.kind === "checkbox" ? (
           <Checkbox
@@ -595,14 +703,41 @@ function CellEditor({
             checked={draft === true}
             onChange={(event) => setDraft(event.currentTarget.checked)}
           />
+        ) : property.kind === "text" || property.kind === "formula" ? (
+          <Textarea
+            autoFocus
+            aria-label={label}
+            autosize
+            minRows={2}
+            maxLength={10000}
+            value={String(draft ?? "")}
+            onChange={(event) => setDraft(event.currentTarget.value)}
+          />
         ) : (
           <TextInput
             autoFocus
             aria-label={label}
-            type={property.kind}
+            type={property.kind === "phone" ? "tel" : property.kind}
             step={property.kind === "number" ? "any" : undefined}
-            value={String(draft ?? "")}
-            onChange={(event) => setDraft(event.currentTarget.value)}
+            value={
+              typeof draft === "number" && Number.isNaN(draft)
+                ? ""
+                : String(draft ?? "")
+            }
+            error={
+              !valid &&
+              t("Enter a valid {{type}}", {
+                type: t(propertyTypes[property.kind].label),
+              })
+            }
+            onChange={(event) => {
+              const field = event.currentTarget;
+              setDraft(
+                property.kind === "number" && field.validity.badInput
+                  ? NaN
+                  : field.value,
+              );
+            }}
           />
         )}
         {save.isError && (
@@ -614,7 +749,7 @@ function CellEditor({
           <Button
             type="submit"
             size="compact-xs"
-            disabled={save.isPending || !acceptsPropertyValue(property, next)}
+            disabled={save.isPending || !valid}
           >
             {t("Save")}
           </Button>
@@ -627,7 +762,7 @@ function CellEditor({
           >
             {t("Cancel")}
           </Button>
-          {value !== null && (
+          {value !== null && property.kind !== "date" && (
             <Button
               type="button"
               size="compact-xs"

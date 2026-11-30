@@ -35,3 +35,27 @@ test("a multi-select move replaces only the source tag; moving to No value clear
   assert.equal(movedValue(tags, ["Swiss", "Eligible"], "Swiss", null), null);
   assert.deepEqual(groupValues([]), [null]);
 });
+
+test("status keeps empty lanes and person moves honor the column limit", () => {
+  assert.deepEqual(
+    boardLanes({ kind: "status", options: ["Waiting", "Applied"] }, [
+      "Applied",
+    ]),
+    ["Waiting", "Applied", null],
+  );
+  const person = { kind: "person" };
+  assert.deepEqual(movedValue(person, ["alice", "bob"], "bob", "carol"), [
+    "alice",
+    "carol",
+  ]);
+  assert.deepEqual(
+    movedValue(
+      { ...person, settings: { personLimit: 1 } },
+      ["bob"],
+      "bob",
+      "carol",
+    ),
+    ["carol"],
+  );
+  assert.equal(movedValue(person, ["bob"], "bob", null), null);
+});

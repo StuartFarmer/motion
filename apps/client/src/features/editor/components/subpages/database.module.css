@@ -33,6 +33,8 @@
 .propertyPanel {
   padding: 8px;
   border-radius: 9px;
+  max-height: min(75dvh, 38rem);
+  overflow-y: auto;
 }
 .typeGroup {
   border-top: 1px solid var(--mantine-color-default-border);
@@ -101,38 +103,6 @@
 }
 .readHeader {
   padding: 6px 8px;
-}
-.tags {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.tag {
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--mantine-color-gray-light);
-  color: var(--mantine-color-gray-light-color);
-  line-height: 1.55;
-}
-.tag[data-color="0"] {
-  background: var(--mantine-color-red-light);
-  color: var(--mantine-color-red-light-color);
-}
-.tag[data-color="1"] {
-  background: var(--mantine-color-blue-light);
-  color: var(--mantine-color-blue-light-color);
-}
-.tag[data-color="2"] {
-  background: var(--mantine-color-teal-light);
-  color: var(--mantine-color-teal-light-color);
-}
-.tag[data-color="3"] {
-  background: var(--mantine-color-yellow-light);
-  color: var(--mantine-color-yellow-light-color);
-}
-.tag[data-color="4"] {
-  background: var(--mantine-color-grape-light);
-  color: var(--mantine-color-grape-light-color);
 }
 .action {
   composes: typeOption;
@@ -241,6 +211,9 @@
     var(--mantine-color-blue-5) 10%,
     var(--mantine-color-body)
   );
+}
+.board section[data-choice] {
+  --lane-color: light-dark(var(--tag-dark, #52514e), var(--tag-light, #e7e6e4));
 }
 .laneHeader {
   gap: 10px;

@@ -271,9 +271,12 @@ it("adds a select column with its choices to an existing database", async () => 
     target: { value: "Priority" },
   });
   fireEvent.click(dialog.getByRole("button", { name: "Select" }));
-  fireEvent.change(dialog.getByLabelText("Choices (one per line)"), {
-    target: { value: "High\nLow" },
-  });
+  for (const option of ["High", "Low"]) {
+    fireEvent.change(dialog.getByLabelText("New option"), {
+      target: { value: option },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Add option" }));
+  }
   fireEvent.click(dialog.getByRole("button", { name: "Save column" }));
   expect(
     await screen.findByRole("columnheader", { name: "Priority" }),
@@ -549,4 +552,49 @@ it("dismisses a blank draft and restores a failed click-away save for retry", as
   expect(api.create).toHaveBeenCalledTimes(2);
   expect(api.create.mock.calls[1]).toEqual(api.create.mock.calls[0]);
   expect(document.activeElement).toBe(add);
+});
+
+it("uses the saved date format in the table and on cards while keeping the UTC cell value", async () => {
+  const deadline = {
+    id: "date",
+    kind: "date",
+    name: "Deadline",
+    options: [],
+    revision: 1,
+  };
+  const instant = "2026-11-30T12:30:00.000Z";
+  let settings = { dateFormat: "%Y/%m/%d", timeFormat: "" };
+  api.list.mockResolvedValue({
+    pages: [
+      { items: [{ id: "r", slugId: "r", title: "Grant", canEdit: true }] },
+    ],
+  });
+  api.properties.mockImplementation(async () => ({
+    properties: [{ ...deadline, settings }],
+    cells: [{ recordId: "r", propertyId: "date", value: instant }],
+  }));
+  api.post.mockImplementation(async (_url, input) => {
+    settings = input.settings;
+  });
+  openDatabase(true, "funding");
+  fireEvent.click(await screen.findByRole("button", { name: "Deadline" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("Date format"), {
+    target: { value: "%d/%m/%Y" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Save column" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const rendered = screen.getByRole("button", {
+    name: "Deadline · Grant",
+  }).textContent;
+  expect(rendered).toMatch(/^\d{2}\/\d{2}\/2026$/);
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(api.post).toHaveBeenCalledWith(
+    "/team-databases/save-property",
+    expect.objectContaining({
+      settings: { dateFormat: "%d/%m/%Y", timeFormat: "" },
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Board" }));
+  expect(screen.getByText("Deadline · " + rendered)).toBeTruthy();
 });

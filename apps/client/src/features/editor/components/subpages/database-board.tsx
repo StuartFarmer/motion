@@ -3,7 +3,16 @@ import { useMutation } from "@tanstack/react-query";
 import { IconArrowsLeftRight, IconPlus } from "@tabler/icons-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { PropertyValue, RecordProperty } from "@docmost/editor-ext";
+import {
+  choiceColor,
+  formatDate,
+  formatNumber,
+  hasOptions,
+  optionLabel,
+  pageField,
+  type PropertyValue,
+  type RecordProperty,
+} from "@docmost/editor-ext";
 import type { IPage } from "@/features/page/types/page.types";
 import {
   boardLanes,
@@ -11,8 +20,9 @@ import {
   movedValue,
   type LaneValue,
 } from "./board-groups";
-import { displayValue } from "./database-properties";
+import { PropertyContent } from "./database-properties";
 import styles from "./database.module.css";
+import choiceStyles from "./property-choice.module.css";
 
 const dragType = "application/x-docmost-record";
 
@@ -30,7 +40,8 @@ type BoardProps = {
   refresh: () => Promise<unknown>;
   recordLink: (record: IPage) => ReactNode;
   properties: RecordProperty[];
-  cellValue: (recordId: string, propertyId: string) => PropertyValue;
+  cellValue: (record: IPage, property: RecordProperty) => PropertyValue;
+  people?: Record<string, string>;
   openDraft?: (lane: LaneValue, trigger: HTMLButtonElement) => void;
   draftLane?: LaneValue;
   formId: string;
@@ -47,6 +58,7 @@ export function DatabaseBoard({
   recordLink,
   properties,
   cellValue,
+  people = {},
   openDraft,
   draftLane,
   formId,
@@ -83,11 +95,27 @@ export function DatabaseBoard({
     if (value === null) return t("No value");
     if (value === true) return t("Checked");
     if (value === false) return t("Unchecked");
+    if (hasOptions(group)) return optionLabel(String(value), group.settings);
+    if (
+      group.kind === "person" ||
+      group.kind === "created-by" ||
+      group.kind === "edited-by"
+    )
+      return people[String(value)] ?? t("Unavailable member");
+    if (group.kind === "number")
+      return formatNumber(Number(value), group.settings);
+    if (
+      group.kind === "date" ||
+      group.kind === "created-time" ||
+      group.kind === "edited-time"
+    )
+      return formatDate(String(value), group.settings);
     return String(value);
   };
   function canMove(moving: Move, to: LaneValue) {
     return (
       group &&
+      !pageField(group.kind) &&
       editable &&
       moving.record.canEdit &&
       !move.isPending &&
@@ -110,6 +138,10 @@ export function DatabaseBoard({
       <div className={styles.board}>
         {lanes.map((lane, index) => {
           const adding = lane === draftLane;
+          const color =
+            group && lane !== null && hasOptions(group)
+              ? choiceColor(String(lane), group.options, group.settings)
+              : undefined;
           const addButtonProps = {
             "aria-expanded": adding,
             "aria-controls": adding ? formId : undefined,
@@ -129,7 +161,9 @@ export function DatabaseBoard({
             <section
               key={JSON.stringify(lane)}
               aria-label={label(lane)}
-              data-color={lane === null ? undefined : index % 5}
+              className={color ? choiceStyles.palette : undefined}
+              data-color={color ?? (lane === null ? undefined : index % 5)}
+              data-choice={color ? true : undefined}
               data-over={over || undefined}
               onDragOver={(event) => {
                 if (!drag || !event.dataTransfer.types.includes(dragType))
@@ -193,7 +227,11 @@ export function DatabaseBoard({
                       {record.title || t("Untitled")}
                     </div>
                   );
-                const movable = !!group && editable && record.canEdit;
+                const movable =
+                  !!group &&
+                  !pageField(group.kind) &&
+                  editable &&
+                  record.canEdit;
                 const card = {
                   record,
                   previous: valueFor(record),
@@ -226,11 +264,16 @@ export function DatabaseBoard({
                     {properties
                       .filter((p) => p.id !== group?.id)
                       .map((p) => {
-                        const value = cellValue(record.id, p.id);
+                        const value = cellValue(record, p);
                         return (
                           value !== null && (
                             <Text key={p.id} size="xs" c="dimmed">
-                              {p.name} · {displayValue(value)}
+                              {p.name} ·{" "}
+                              <PropertyContent
+                                property={p}
+                                value={value}
+                                people={people}
+                              />
                             </Text>
                           )
                         );

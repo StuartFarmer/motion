@@ -13,7 +13,11 @@ export function boardLanes(
 ): LaneValue[] {
   if (!property) return [null];
   if (property.kind === "checkbox") return [true, false, null];
-  if (property.kind === "select" || property.kind === "multi-select")
+  if (
+    property.kind === "select" ||
+    property.kind === "multi-select" ||
+    property.kind === "status"
+  )
     return [...property.options, null];
   const populated = new Set(values.flatMap(groupValues));
   populated.delete(null);
@@ -26,7 +30,13 @@ export function movedValue(
   source: LaneValue,
   target: LaneValue,
 ): PropertyValue {
-  if (property.kind !== "multi-select" || target === null) return target;
+  if (
+    (property.kind !== "multi-select" && property.kind !== "person") ||
+    target === null
+  )
+    return target;
+  if (property.kind === "person" && property.settings?.personLimit === 1)
+    return [String(target)];
   const retained = Array.isArray(previous)
     ? previous.filter((item) => item !== source)
     : [];

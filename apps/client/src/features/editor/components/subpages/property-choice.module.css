@@ -1,0 +1,93 @@
+.values,
+.person,
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.values {
+  flex-wrap: wrap;
+}
+.person,
+.tag {
+  overflow-wrap: anywhere;
+}
+.tag {
+  padding: 0 6px;
+  border-radius: 4px;
+  color: light-dark(var(--tag-dark, #353535), var(--tag-light, #e6e4e1));
+  background: light-dark(
+    var(--tag-light, #efefee),
+    color-mix(in srgb, var(--tag-dark, #777) 45%, var(--mantine-color-body))
+  );
+  line-height: 1.55;
+  font-size: var(--mantine-font-size-sm);
+}
+.tag[data-status] {
+  border-radius: 1em;
+}
+.tag[data-status]::before {
+  content: "";
+  width: 0.52em;
+  height: 0.52em;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+:is(.tag, .palette)[data-color="gray"] {
+  --tag-dark: #52514e;
+  --tag-light: #e7e6e4;
+}
+:is(.tag, .palette)[data-color="brown"] {
+  --tag-dark: #654637;
+  --tag-light: #e9ded5;
+}
+:is(.tag, .palette)[data-color="orange"] {
+  --tag-dark: #804621;
+  --tag-light: #f8dfca;
+}
+:is(.tag, .palette)[data-color="yellow"] {
+  --tag-dark: #6f541b;
+  --tag-light: #f4e4b6;
+}
+:is(.tag, .palette)[data-color="green"] {
+  --tag-dark: #29563d;
+  --tag-light: #d6e6dd;
+}
+:is(.tag, .palette)[data-color="blue"] {
+  --tag-dark: #204c73;
+  --tag-light: #cbe3f7;
+}
+:is(.tag, .palette)[data-color="purple"] {
+  --tag-dark: #5d426f;
+  --tag-light: #eadcf2;
+}
+:is(.tag, .palette)[data-color="pink"] {
+  --tag-dark: #733d53;
+  --tag-light: #f4dce5;
+}
+:is(.tag, .palette)[data-color="red"] {
+  --tag-dark: #753c34;
+  --tag-light: #f7d8d5;
+}
+.options {
+  max-height: min(42vh, 24rem);
+  overflow-y: auto;
+}
+.editOption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+  padding: 4px;
+  border-radius: 4px;
+}
+.editOption:hover,
+.editOption[aria-expanded="true"] {
+  background: var(--mantine-color-default-hover);
+}
+.editOption > svg {
+  flex-shrink: 0;
+}
