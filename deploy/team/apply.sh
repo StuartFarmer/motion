@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reconcile one environment on concepcion from its GHCR channel.
+# Reconcile one environment from its GHCR channel.
 set -euo pipefail
 umask 077
 target=${1:?expected staging or production}

@@ -1,15 +1,15 @@
-# Import these two sites into the host Caddy configuration.
 # Create the initial owners through the SSH tunnel in README.md.
-(motion) {
+(motion_setup) {
     @setup path /api/auth/setup /api/auth/setup/
     respond @setup 403
-    reverse_proxy 127.0.0.1:{args[0]}
 }
 
 motion.stu.farm {
-    import motion 3000
+    import motion_setup
+    reverse_proxy 127.0.0.1:3000
 }
 
-staging.motion.stu.farm {
-    import motion 3001
+motion-staging.stu.farm {
+    import motion_setup
+    reverse_proxy 127.0.0.1:3001
 }

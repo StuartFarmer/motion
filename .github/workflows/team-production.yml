@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 30
     env:
       DIGEST: ${{ inputs.digest }}
-      STAGING: ${{ vars.MOTION_STAGING_URL || 'https://staging.motion.stu.farm' }}
+      STAGING: ${{ vars.MOTION_STAGING_URL || 'https://motion-staging.stu.farm' }}
       PRODUCTION: ${{ vars.MOTION_PRODUCTION_URL || 'https://motion.stu.farm' }}
     steps:
       - uses: actions/checkout@v4

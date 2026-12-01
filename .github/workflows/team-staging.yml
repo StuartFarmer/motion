@@ -104,5 +104,5 @@ jobs:
       - name: Confirm this digest is serving on staging
         env:
           IMAGE: ${{ steps.push.outputs.image }}
-          SITE: ${{ vars.MOTION_STAGING_URL || 'https://staging.motion.stu.farm' }}
+          SITE: ${{ vars.MOTION_STAGING_URL || 'https://motion-staging.stu.farm' }}
         run: bash deploy/team/check-live.sh "$SITE" "${IMAGE#*@}"

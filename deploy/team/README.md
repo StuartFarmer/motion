@@ -1,10 +1,10 @@
 # Motion team deployment
 
-The Linux host `user@concepcion` pulls images from `ghcr.io/stuartfarmer/motion`. GitHub runs builds and publishes release channels. SSH access and database credentials stay on the host. Both workspaces start empty.
+One DigitalOcean Droplet pulls prebuilt images from `ghcr.io/stuartfarmer/motion`. GitHub runs builds and publishes release channels. SSH access and database credentials stay on the host. Both workspaces start empty.
 
 | Environment | Public URL | Host binding | Compose project | Host state |
 | --- | --- | --- | --- | --- |
-| Staging | `https://staging.motion.stu.farm` | `127.0.0.1:3001` | `motion-staging` | `/srv/motion/staging` |
+| Staging | `https://motion-staging.stu.farm` | `127.0.0.1:3001` | `motion-staging` | `/srv/motion/staging` |
 | Production | `https://motion.stu.farm` | `127.0.0.1:3000` | `motion-production` | `/srv/motion/production` |
 
 Each project owns its own Docker network, PostgreSQL 18 volume, Redis volume and upload volume. The app runs migrations on startup. PostgreSQL and Redis are reachable only within their project network.
@@ -12,25 +12,38 @@ Each project owns its own Docker network, PostgreSQL 18 volume, Redis volume and
 ## First deployment
 
 1. Merge the fork's application changes and these workflows into `main` on `StuartFarmer/motion`. Enable GitHub Actions and allow the publishing workflow to write the repository's GHCR package. Protect `main` and restrict the GitHub `production` environment to `main`. Add a required reviewer if you want a second person to approve promotions. CI builds for Linux amd64 by default. For an arm64 server, set the repository variable `MOTION_BUILD_RUNNER` to `ubuntu-24.04-arm` before building.
-2. On `concepcion`, install Docker Engine with Compose v2.24 or newer, Bash, OpenSSL, curl, flock, and systemd. Check that the two loopback ports are available. Point both DNS names at the team's HTTPS proxy. The supplied [Caddy configuration](Caddyfile) is for Caddy running on the host. Import the site definitions alongside existing sites, validate the resulting Caddy configuration, and reload. An existing proxy can forward the same two names and WebSocket upgrades to the binding in the table. Block public access to `/api/auth/setup` so you can claim the first owner through the SSH tunnel. The workflows read `/api/health` and `/motion-release.txt` over HTTPS.
-3. Install the two timers from a reviewed checkout on the host. The installer generates different random signing secrets and database passwords, writes the environment files with mode 0600, and preserves them on subsequent runs. Run it again when deploying changes to the host scripts or Compose file.
+2. On the team's Ubuntu 24.04 x64 Droplet, allow inbound TCP 80 and 443 to Caddy and TCP 22 from your admin network. Install the packages in your root SSH session.
 
    ```sh
-   git clone https://github.com/StuartFarmer/motion.git
-   cd motion
-   sudo bash deploy/team/install.sh
+   apt-get update && apt-get install -y docker.io docker-compose-v2 caddy git curl openssl
+   systemctl enable --now docker caddy
+   docker compose version
    ```
 
-   The production timer starts the app only after a production channel exists. If GHCR requires authentication, run `sudo docker login ghcr.io` on the host using an account with package read access. Configure mail for team invitations in `/srv/motion/production/mail.env` before the first promotion. Set `MAIL_DRIVER=smtp`, `MAIL_FROM_ADDRESS`, and the `SMTP_*` settings for your provider. Use separate mail settings for staging. [Docmost email configuration](https://docmost.com/docs/self-hosting/configuration)
+3. In the Cloudflare DNS zone for `stu.farm`, set an **A** record named `motion` to the Droplet's public IPv4 and a **CNAME** named `motion-staging` to `motion.stu.farm`. Start both records in **DNS only** mode so Caddy can issue certificates directly. If a name already points to the office tunnel, switch that name when ready to cut over. [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https/)
+
+   After the deployment changes reach `main`, clone the reviewed code in the root SSH session. On a dedicated Droplet with the stock Caddy site, install the two virtual hosts, reload Caddy and start the pull timers.
+
+   ```sh
+   git clone --depth 1 --branch main https://github.com/StuartFarmer/motion.git /opt/motion-src
+   cd /opt/motion-src
+   caddy validate --config deploy/team/Caddyfile --adapter caddyfile &&
+     install -m 0644 deploy/team/Caddyfile /etc/caddy/Caddyfile &&
+     systemctl reload caddy &&
+     bash deploy/team/install.sh
+   systemctl list-timers 'motion@*'
+   ```
+
+   If GHCR requires authentication, use `docker login ghcr.io` as root on the Droplet with package read access. Configure mail for team invitations in `/srv/motion/production/mail.env` before the first promotion. Set `MAIL_DRIVER=smtp`, `MAIL_FROM_ADDRESS`, and the `SMTP_*` settings for your provider. Use separate mail settings for staging. [Docmost email configuration](https://docmost.com/docs/self-hosting/configuration)
 
 4. Open **Actions → Team staging**. A push to `main` runs the workflow, or you can run it manually on `main`. The pull timers check every minute. If the first run timed out during DNS or host setup, rerun it once the host and proxy are ready. Verify the digest and the green staging check before promoting.
 5. From your laptop, open the SSH tunnel and create the staging owner at `http://localhost:13001/setup/register`. After the first production promotion, create its owner at `http://localhost:13000/setup/register`. Sign in to the respective HTTPS domain for normal use.
 
    ```sh
-   ssh -N -L 13001:127.0.0.1:3001 -L 13000:127.0.0.1:3000 user@concepcion
+   ssh -N -L 13001:127.0.0.1:3001 -L 13000:127.0.0.1:3000 root@DROPLET_IP
    ```
 
-If staging uses a different domain, set `STAGING_DOMAIN` when first invoking the installer, update the proxy, and set `MOTION_STAGING_URL` in GitHub repository variables. For an initialized environment, edit its existing `.env` and preserve both generated secrets.
+For an existing Linux host with Docker Compose v2.24 or newer, run `sudo bash deploy/team/install.sh` from the reviewed checkout and import the [Caddy sites](Caddyfile) into the host proxy. Rerun the installer for changes to the host scripts or Compose file. It preserves the generated secrets. Existing installations using a different staging domain can keep that domain by matching the Caddy site and GitHub's `MOTION_STAGING_URL` to the stored `APP_URL` in `/srv/motion/staging/.env`.
 
 ## Ship a feature
 

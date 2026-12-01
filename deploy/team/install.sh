@@ -19,7 +19,7 @@ for target in staging production; do
       exit 1
     fi
     domain=motion.stu.farm
-    if [[ "$target" == staging ]]; then domain=${STAGING_DOMAIN:-staging.motion.stu.farm}; fi
+    if [[ "$target" == staging ]]; then domain=${STAGING_DOMAIN:-motion-staging.stu.farm}; fi
     password=$(openssl rand -hex 32)
     secret=$(openssl rand -hex 32)
     temp=$(mktemp "$dir/.env.XXXXXX")
