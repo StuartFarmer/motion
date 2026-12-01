@@ -45,9 +45,14 @@ export function useProjects() {
   });
 }
 
-export function useAccessMembers(projectId: string, spaceId?: string) {
+export function useAccessMembers(
+  projectId: string,
+  spaceId?: string,
+  enabled = true,
+) {
   return useQuery({
     queryKey: ["project-access", projectId, spaceId],
+    enabled,
     queryFn: async () => {
       const response = await api.post<{ members: AccessMember[] }>(
         spaceId ? "/projects/space-access" : "/projects/members",

@@ -2494,5 +2494,7 @@
   "Share this invitation link with {{email}}.": "Share this invitation link with {{email}}.",
   "Switch project": "Switch project",
   "Use default access": "Use default access",
+  "Current project access: {{role}}": "Current project access: {{role}}",
+  "Existing higher access is preserved.": "Existing higher access is preserved.",
   "{{role}} from project": "{{role}} from project"
 }
