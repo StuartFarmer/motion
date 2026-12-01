@@ -1,0 +1,108 @@
+name: Team staging
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: motion-staging-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ${{ vars.MOTION_BUILD_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: docmost
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:ci-only@127.0.0.1:5432/docmost
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test the fork
+        run: |
+          docker build --target builder -t docmost-tests .
+          docker run --rm docmost-tests sh -c 'node --test apps/server/test/*.test.mjs'
+          docker run --rm docmost-tests pnpm --filter client exec vitest run src/features/editor/components/subpages
+          docker run --rm --network host -e TEAM_DATABASE_TEST_DATABASE_URL="$DATABASE_URL" \
+            docmost-tests pnpm --filter server exec jest --runInBand team-database.controller.spec.ts
+      - name: Exercise the deployment stack and recreate the application with existing state
+        shell: bash
+        run: |
+          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t docmost-candidate .
+          export ENV_DIR="$RUNNER_TEMP" DIGEST_FILE="$RUNNER_TEMP/release.txt" DOCMOST_IMAGE=docmost-candidate
+          export APP_URL=http://localhost:3000 HTTP_PORT=3000 POSTGRES_PASSWORD=ci-only
+          APP_SECRET=$(openssl rand -hex 32); export APP_SECRET
+          echo "$GITHUB_SHA" > "$DIGEST_FILE"
+          stack=(docker compose -p motion-ci -f deploy/team/compose.yaml)
+          trap '"${stack[@]}" logs --tail 60 docmost' ERR
+          "${stack[@]}" up -d --wait --wait-timeout 240
+          "${stack[@]}" exec -T db psql -U docmost -c 'CREATE TABLE ci_probe AS SELECT 42 AS value'
+          "${stack[@]}" exec -T docmost touch /app/data/storage/ci-upload
+          "${stack[@]}" up -d --no-deps --force-recreate --wait --wait-timeout 240 docmost
+          [[ $("${stack[@]}" exec -T db psql -U docmost -Atc 'SELECT value FROM ci_probe') == 42 ]]
+          "${stack[@]}" exec -T docmost test -f /app/data/storage/ci-upload
+          [[ $(curl -fsS http://localhost:3000/motion-release.txt) == "$GITHUB_SHA" ]]
+          curl -fsS http://localhost:3000/api/health | jq -e '.status == "ok"'
+      - name: Store the verified image for publishing
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: docker save docmost-candidate | gzip -1 > "${RUNNER_TEMP}/candidate.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: candidate-image
+          path: ${{ runner.temp }}/candidate.tar.gz
+          retention-days: 1
+          overwrite: true
+
+  publish:
+    if: github.repository == 'StuartFarmer/motion' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ${{ vars.MOTION_BUILD_RUNNER || 'ubuntu-24.04' }}
+    permissions:
+      packages: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-image
+          path: ${{ runner.temp }}/candidate
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the tested image by digest
+        id: push
+        run: |
+          docker load -i "$RUNNER_TEMP/candidate/candidate.tar.gz"
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker tag docmost-candidate "$repo:sha-$GITHUB_SHA"
+          docker push "$repo:sha-$GITHUB_SHA"
+          image=$(docker inspect --format '{{index .RepoDigests 0}}' "$repo:sha-$GITHUB_SHA")
+          [[ "$image" == "$repo@"* && "${image#*@}" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools create --prefer-index=false --tag "$repo:staging" "$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "Verified image: \`$image\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Confirm this digest is serving on staging
+        env:
+          IMAGE: ${{ steps.push.outputs.image }}
+          SITE: ${{ vars.MOTION_STAGING_URL || 'https://staging.motion.stu.farm' }}
+        run: bash deploy/team/check-live.sh "$SITE" "${IMAGE#*@}"
