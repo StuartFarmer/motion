@@ -43,6 +43,11 @@ export const useQuerySubscription = () => {
       let entity = null;
 
       switch (data.operation) {
+        case "spaceAccessChanged":
+          // Space rooms are assigned from current memberships when the socket connects.
+          socket.disconnect().connect();
+          void queryClient.invalidateQueries();
+          break;
         case "invalidate":
           queryClient.invalidateQueries({
             queryKey: [...data.entity, data.id].filter(Boolean),

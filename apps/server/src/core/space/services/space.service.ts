@@ -34,6 +34,7 @@ import {
 } from '../../../integrations/audit/audit.service';
 import { WsService } from '../../../ws/ws.service';
 import { CollabAccessService } from '../../../collaboration/services/collab-access.service';
+import { requireProjectManager } from '../../project/project.access';
 
 @Injectable()
 export class SpaceService {
@@ -64,6 +65,9 @@ export class SpaceService {
     await executeTx(
       this.db,
       async (trx) => {
+        if (createSpaceDto.projectId) {
+          await requireProjectManager(trx, authUser, createSpaceDto.projectId);
+        }
         space = await this.create(
           authUser.id,
           workspaceId,
@@ -97,6 +101,17 @@ export class SpaceService {
       },
     });
 
+    if (space.inheritProjectAccess) {
+      const members = await (trx ?? this.db)
+        .selectFrom('effectiveSpaceMembers').select('userId')
+        .where('spaceId', '=', space.id).execute();
+      if (!trx) {
+        await this.wsService.emitToUsers(members.map(m => m.userId), {
+          operation: 'spaceAccessChanged',
+        });
+      }
+      return { ...space, memberCount: members.length };
+    }
     return { ...space, memberCount: 1 };
   }
 
@@ -126,6 +141,10 @@ export class SpaceService {
         workspaceId: workspaceId,
         slug: createSpaceDto.slug,
         isPersonal: options?.isPersonal ?? false,
+        projectId: options?.isPersonal ? null : createSpaceDto.projectId ?? workspaceId,
+        inheritProjectAccess: !options?.isPersonal && !!createSpaceDto.projectId &&
+          (createSpaceDto.inheritProjectAccess ?? true),
+        icon: createSpaceDto.icon,
       },
       trx,
     );

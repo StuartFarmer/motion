@@ -53,6 +53,8 @@ function buildService() {
     { log: jest.fn() } as any,
     userSessionRepo as any,
     integrationConnectionRepo as any,
+    { disconnectUser: jest.fn() } as any,
+    { recheckAccess: jest.fn() } as any,
   );
 
   return { service, trx, integrationConnectionRepo };
@@ -75,6 +77,8 @@ describe('WorkspaceService user offboarding', () => {
 
     await service.deleteUser(authUser, userId, workspaceId);
 
+    expect(trx.deleteFrom).toHaveBeenCalledWith('projectMembers');
+    expect(trx.deleteFrom).toHaveBeenCalledWith('spaceAccessOverrides');
     expect(integrationConnectionRepo.deleteUserConnections).toHaveBeenCalledWith(
       userId,
       trx,

@@ -191,6 +191,13 @@ export class WorkspaceService {
           trx,
         );
 
+        await trx.insertInto('projects')
+          .values({ id: workspace.id, workspaceId: workspace.id, name: 'General' })
+          .execute();
+        await trx.insertInto('projectMembers')
+          .values({ projectId: workspace.id, userId: user.id, role: 'admin' })
+          .execute();
+
         // create default group
         const group = await this.groupRepo.createDefaultGroup(workspace.id, {
           userId: user.id,
@@ -1109,6 +1116,8 @@ export class WorkspaceService {
       );
 
       await trx.deleteFrom('groupUsers').where('userId', '=', userId).execute();
+      await trx.deleteFrom('projectMembers').where('userId', '=', userId).execute();
+      await trx.deleteFrom('spaceAccessOverrides').where('userId', '=', userId).execute();
       await trx
         .deleteFrom('spaceMembers')
         .where('userId', '=', userId)

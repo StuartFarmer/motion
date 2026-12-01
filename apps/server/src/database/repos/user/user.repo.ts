@@ -28,6 +28,7 @@ export class UserRepo {
     'emailVerifiedAt',
     'avatarUrl',
     'role',
+    'isSpaceGuest',
     'workspaceId',
     'locale',
     'settings',
