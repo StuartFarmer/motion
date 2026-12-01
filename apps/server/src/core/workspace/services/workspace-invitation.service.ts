@@ -28,6 +28,7 @@ import { MailService } from '../../../integrations/mail/mail.service';
 import InvitationEmail from '@docmost/transactional/emails/invitation-email';
 import { GroupUserRepo } from '@docmost/db/repos/group/group-user.repo';
 import InvitationAcceptedEmail from '@docmost/transactional/emails/invitation-accepted-email';
+import { WsService } from '../../../ws/ws.service';
 import { SessionService } from '../../session/session.service';
 import { nanoIdGen, stripLinks } from '../../../common/helpers';
 import { PaginationOptions } from '@docmost/db/pagination/pagination-options';
@@ -79,6 +80,7 @@ export class WorkspaceInvitationService {
     @InjectQueue(QueueName.BILLING_QUEUE) private billingQueue: Queue,
     private readonly environmentService: EnvironmentService,
     @Inject(AUDIT_SERVICE) private readonly auditService: IAuditService,
+    private readonly ws: WsService,
   ) {}
 
   async getInvitations(
@@ -200,7 +202,10 @@ export class WorkspaceInvitationService {
     workspace: Workspace,
     authUser: User,
   ): Promise<void> {
-    const { emails, role, groupIds } = inviteUserDto;
+    const { role, groupIds } = inviteUserDto;
+    const emails = [
+      ...new Set(inviteUserDto.emails.map((email) => email.toLowerCase())),
+    ];
     const message = normalizeInvitationMessage(inviteUserDto.message);
 
     if (isAdminActingOnOwner(authUser.role, role)) {
@@ -212,7 +217,7 @@ export class WorkspaceInvitationService {
     try {
       await executeTx(this.db, async (trx) => {
         // we do not want to invite existing members
-        const findExistingUsers = await this.db
+        const findExistingUsers = await trx
           .selectFrom('users')
           .select(['email'])
           .where('users.email', 'in', emails)
@@ -225,7 +230,7 @@ export class WorkspaceInvitationService {
         }
 
         // filter out existing users; a repeated email would fail the upsert
-        const inviteEmails = [...new Set(emails)].filter(
+        const inviteEmails = emails.filter(
           (email) => !existingUserEmails.includes(email),
         );
 
@@ -349,9 +354,10 @@ export class WorkspaceInvitationService {
   private async grantScope(
     trx: KyselyTransaction,
     scope: InviteScope,
-    userId: string,
+    recipient: Pick<User, 'id' | 'email' | 'workspaceId'>,
     invitedById: string,
   ) {
+    const userId = recipient.id;
     if (
       scope.accessRole !== SpaceRole.READER &&
       scope.accessRole !== SpaceRole.WRITER
@@ -406,6 +412,19 @@ export class WorkspaceInvitationService {
         )
         .execute();
     }
+    // A fulfilled link must not regrant access after a later removal.
+    await trx
+      .deleteFrom('workspaceInvitations')
+      .where('workspaceId', '=', recipient.workspaceId)
+      .where('email', '=', recipient.email.toLowerCase())
+      .where('spaceId', scope.spaceId ? '=' : 'is', scope.spaceId)
+      .where('projectId', scope.projectId ? '=' : 'is', scope.projectId)
+      .where(
+        'accessRole',
+        'in',
+        scope.accessRole === 'writer' ? ['reader', 'writer'] : ['reader'],
+      )
+      .execute();
   }
 
   async createScopedInvitation(
@@ -423,6 +442,7 @@ export class WorkspaceInvitationService {
     };
     validateAllowedEmail(email, workspace);
 
+    let existingUserId: string;
     const invitation = await executeTx(this.db, async (trx) => {
       await this.assertCanInvite(scope, workspace.id, user, trx);
       const existing = await this.userRepo.findByEmail(email, workspace.id, {
@@ -431,7 +451,8 @@ export class WorkspaceInvitationService {
       if (existing) {
         if (isUserDisabled(existing))
           throw new BadRequestException('This account is inactive');
-        await this.grantScope(trx, scope, existing.id, user.id);
+        existingUserId = existing.id;
+        await this.grantScope(trx, scope, existing, user.id);
         return;
       }
 
@@ -470,7 +491,10 @@ export class WorkspaceInvitationService {
       changes: { after: { email, ...scope } },
       metadata: { existingAccount: !invitation },
     });
-    if (!invitation) return { granted: true };
+    if (!invitation) {
+      await this.notifyRecipient(existingUserId);
+      return { granted: true };
+    }
 
     const inviteLink =
       !this.environmentService.isCloud() && user.role === UserRole.OWNER
@@ -534,6 +558,14 @@ export class WorkspaceInvitationService {
     return invitation;
   }
 
+  private async notifyRecipient(userId: string) {
+    try {
+      await this.ws.emitToUsers([userId], { operation: 'spaceAccessChanged' });
+    } catch (error) {
+      this.logger.warn(`Could not refresh recipient space access: ${error}`);
+    }
+  }
+
   async acceptExistingInvitation(
     dto: InvitationTokenDto,
     workspace: Workspace,
@@ -548,8 +580,9 @@ export class WorkspaceInvitationService {
       ) {
         throw new ForbiddenException('Sign in with the invited email address');
       }
-      await this.grantScope(trx, invitation, user.id, invitation.invitedById);
+      await this.grantScope(trx, invitation, user, invitation.invitedById);
     });
+    await this.notifyRecipient(user.id);
   }
 
   async acceptInvitation(
@@ -600,7 +633,7 @@ export class WorkspaceInvitationService {
           await this.grantScope(
             trx,
             invitation,
-            newUser.id,
+            newUser,
             invitation.invitedById,
           );
           return;
@@ -875,16 +908,17 @@ export class WorkspaceInvitationService {
       hostname,
     });
 
+    const inviterName = invitedByName || 'A workspace member';
     const emailTemplate = InvitationEmail({
       inviteLink,
       expiresInDays: INVITATION_EXPIRY_DAYS,
-      invitedByName: stripLinks(invitedByName).replace(/\s+/g, ' ').trim(),
+      invitedByName: stripLinks(inviterName).replace(/\s+/g, ' ').trim(),
       message,
     });
 
     await this.mailService.sendToQueue({
       to: inviteeEmail,
-      subject: `${invitedByName} invited you to Docmost`,
+      subject: `${inviterName} invited you to Docmost`,
       template: emailTemplate,
     });
   }

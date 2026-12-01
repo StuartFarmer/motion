@@ -75,6 +75,7 @@ function buildService(
   const domainService = { getUrl: () => 'https://acme.example.com' };
   const auditService = { log: jest.fn() };
   const mailService = { sendToQueue: jest.fn() };
+  const ws = { emitToUsers: jest.fn() };
   const service = new WorkspaceInvitationService(
     userRepo as any,
     groupUserRepo as any,
@@ -85,6 +86,7 @@ function buildService(
     {} as any,
     { isCloud: () => false } as any,
     auditService as any,
+    ws as any,
   );
   return {
     service,
@@ -92,6 +94,7 @@ function buildService(
     auditService,
     mailService,
     groupUserRepo,
+    ws,
     userRepo,
     sessionService,
   };
@@ -492,7 +495,7 @@ describe('scoped invitations', () => {
   });
 
   it('grants both selected scopes to an existing account, only upgrading a reader on conflict', async () => {
-    const { service, queries, userRepo, mailService } = buildService(
+    const { service, queries, userRepo, mailService, ws } = buildService(
       undefined,
       undefined,
       destinations,
@@ -528,6 +531,9 @@ describe('scoped invitations', () => {
     }
     expect(userRepo.insertUser).not.toHaveBeenCalled();
     expect(mailService.sendToQueue).not.toHaveBeenCalled();
+    expect(ws.emitToUsers).toHaveBeenCalledWith([account.id], {
+      operation: 'spaceAccessChanged',
+    });
   });
 
   it('requires management of each intended destination, including for workspace owners', async () => {
@@ -548,7 +554,7 @@ describe('scoped invitations', () => {
         WORKSPACE,
         OWNER,
       ),
-    ).rejects.toThrow('Forbidden');
+    ).rejects.toThrow('Space not found');
     expect(queries.some((q) => q.sql.startsWith('insert'))).toBe(false);
   });
 

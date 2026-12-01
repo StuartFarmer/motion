@@ -17,7 +17,7 @@ export default function WorkspaceInvitesTable() {
     cursor,
     limit: 100,
   });
-  const { isAdmin } = useUserRole();
+  const { isAdmin, isOwner } = useUserRole();
 
   return (
     <>
@@ -80,7 +80,12 @@ export default function WorkspaceInvitesTable() {
                 </Table.Td>
 
                 <Table.Td>
-                  {isAdmin && <InviteActionMenu invitationId={invitation.id} />}
+                  {isAdmin && (
+                    <InviteActionMenu
+                      invitationId={invitation.id}
+                      canCopyLink={!invitation.accessRole || isOwner}
+                    />
+                  )}
                 </Table.Td>
               </Table.Tr>
             ))}
