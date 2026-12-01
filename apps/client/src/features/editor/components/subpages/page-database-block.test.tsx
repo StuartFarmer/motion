@@ -307,7 +307,9 @@ it("changes a column type from its header while retaining the column identity", 
     .mockResolvedValue({});
   openDatabase();
   fireEvent.click(await screen.findByRole("button", { name: "Budget" }));
-  const panel = within(await screen.findByRole("dialog"));
+  const panel = within(
+    await screen.findByRole("dialog", { name: "Edit column" }),
+  );
   expect(panel.queryByRole("button", { name: "Number" })).toBeNull();
   fireEvent.click(panel.getByRole("button", { name: /Change type/ }));
   const number = panel.getByRole<HTMLButtonElement>("button", {

@@ -152,6 +152,7 @@ export function PropertyHeader({
   );
   const [name, setName] = useState("");
   const formId = useId();
+  const dialogTitleId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -237,8 +238,7 @@ export function PropertyHeader({
       <Popover.Dropdown
         ref={panel}
         className={styles.propertyPanel}
-        aria-labelledby={undefined}
-        aria-label={title}
+        aria-labelledby={dialogTitleId}
         onKeyDown={(event) => {
           if (adding && event.key === "Escape") {
             event.stopPropagation();
@@ -255,6 +255,9 @@ export function PropertyHeader({
           }
         }}
       >
+        <span id={dialogTitleId} hidden>
+          {title}
+        </span>
         {session && (
           <PropertySettings
             pageId={pageId}
