@@ -52,7 +52,21 @@ export default function WorkspaceInvitesTable() {
                   </Group>
                 </Table.Td>
 
-                <Table.Td>{t(getUserRoleLabel(invitation.role))}</Table.Td>
+                <Table.Td>
+                  {invitation.accessRole
+                    ? [
+                        invitation.spaceId && t("Space"),
+                        invitation.projectId && t("Project"),
+                        t(
+                          invitation.accessRole === "reader"
+                            ? "Read only"
+                            : "Can edit",
+                        ),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : t(getUserRoleLabel(invitation.role))}
+                </Table.Td>
 
                 <Table.Td>
                   <Group gap="xs" wrap="nowrap">

@@ -96,7 +96,21 @@ export interface ICreateInvite {
   message?: string;
 }
 
+export interface IScopedInvite {
+  email: string;
+  projectId?: string;
+  spaceId?: string;
+  accessRole: "reader" | "writer";
+}
+
 export interface IInvitation {
+  projectId?: string;
+  projectName?: string;
+  spaceId?: string;
+  spaceName?: string;
+  spaceSlug?: string;
+  accessRole?: "reader" | "writer";
+  accountExists?: boolean;
   id: string;
   role: string;
   email: string;
@@ -114,7 +128,7 @@ export interface IInvitationLink {
 export interface IAcceptInvite {
   invitationId: string;
   name: string;
-  password: string;
+  password?: string;
   token: string;
 }
 

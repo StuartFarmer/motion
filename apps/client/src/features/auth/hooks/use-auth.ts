@@ -70,7 +70,7 @@ export default function useAuth() {
     }
   };
 
-  const handleInvitationSignUp = async (data: IAcceptInvite) => {
+  const handleInvitationSignUp = async (data: IAcceptInvite, destination = APP_ROUTE.HOME) => {
     setIsLoading(true);
 
     try {
@@ -79,13 +79,11 @@ export default function useAuth() {
 
       if (response?.requiresLogin) {
         notifications.show({
-          message: t(
-            "Account created successfully. Please log in to set up two-factor authentication.",
-          ),
+          message: t("Account created. Sign in to continue."),
         });
-        navigate(APP_ROUTE.AUTH.LOGIN);
+        navigate(APP_ROUTE.AUTH.LOGIN + "?" + new URLSearchParams({ redirect: destination }));
       } else {
-        navigate(APP_ROUTE.HOME);
+        window.location.assign(destination);
       }
     } catch (err) {
       setIsLoading(false);
@@ -164,11 +162,11 @@ export default function useAuth() {
     }
   };
 
-  const handleLogout = async () => {
+  const handleLogout = async (destination = `${APP_ROUTE.AUTH.LOGIN}?logout=1`) => {
     setCurrentUser(RESET);
     await deleteLocalPageData();
     await logout();
-    window.location.replace(`${APP_ROUTE.AUTH.LOGIN}?logout=1`);
+    window.location.replace(destination);
   };
 
   const handleForgotPassword = async (data: IForgotPassword) => {
@@ -214,7 +212,8 @@ export default function useAuth() {
     forgotPassword: handleForgotPassword,
     passwordReset: handlePasswordReset,
     verifyUserToken: handleVerifyUserToken,
-    logout: handleLogout,
+    logout: () => handleLogout(),
+    logoutTo: handleLogout,
     isLoading,
   };
 }
