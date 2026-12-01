@@ -1,0 +1,616 @@
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { useState } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import type { IPage } from "@/features/page/types/page.types";
+import { PageDatabase } from "./page-database-block";
+
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  properties: vi.fn(),
+  settings: vi.fn(),
+  post: vi.fn(),
+}));
+vi.mock("@/lib/api-client", () => ({ default: { post: api.post } }));
+vi.mock("./database-properties", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./database-properties")>()),
+  getDatabaseProperties: (pageId, blockId) =>
+    api.properties(pageId, blockId) ??
+    Promise.resolve({ properties: [], cells: [] }),
+}));
+vi.mock("@/features/page/services/page-service", () => ({
+  getAllSidebarPages: api.list,
+  updatePage: api.update,
+}));
+vi.mock("@/features/page/queries/page-query", () => ({
+  useUpdatePageMutation: () => ({ mutateAsync: api.update, reset: vi.fn() }),
+  useCreatePageMutation: () => ({ mutateAsync: api.create, isPending: false }),
+}));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, vars?: Record<string, string>) =>
+      key.replace(/{{(\w+)}}/g, (_, name) => vars?.[name] ?? ""),
+  }),
+}));
+
+beforeAll(() => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  window.matchMedia ??= (media) => ({
+    media,
+    matches: false,
+    onchange: null,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: () => false,
+  });
+});
+
+function openDatabase(
+  editable = true,
+  blockId = "parent",
+  savedGroup?: string,
+) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  function View() {
+    const [groupBy, setGroupBy] = useState(savedGroup);
+    const [layout, setLayout] = useState<"table" | "board">("table");
+    return (
+      <PageDatabase
+        pageId="parent"
+        spaceId="space"
+        defaultLayout={layout}
+        editable={editable}
+        blockId={blockId}
+        groupBy={groupBy}
+        onSettingsChange={(changes) => {
+          api.settings(changes);
+          if (changes.groupBy !== undefined) setGroupBy(changes.groupBy);
+          if (changes.layout) setLayout(changes.layout);
+        }}
+      />
+    );
+  }
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <MantineProvider env="test">
+          <View />
+        </MantineProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+it("creates one page, moves its card, and reads the selected group value in a fresh table", async () => {
+  const records: Partial<IPage>[] = [];
+  api.list.mockImplementation(async () => ({
+    pages: [{ items: structuredClone(records) }],
+  }));
+  api.create.mockImplementation(async (input) => {
+    records.push({ ...input, id: "record", slugId: "task", canEdit: true });
+  });
+  const region = {
+    id: "region",
+    name: "Region",
+    kind: "select",
+    options: ["Swiss", "International"],
+    revision: 1,
+  };
+  let value: string | null = null;
+  api.properties.mockImplementation(async () => ({
+    properties: [region],
+    cells:
+      value === null
+        ? []
+        : [{ recordId: "record", propertyId: region.id, value }],
+  }));
+  api.post.mockImplementation(async (_path, input) => {
+    value = input.value;
+  });
+
+  const table = openDatabase();
+  fireEvent.click(await screen.findByRole("button", { name: "New" }));
+  fireEvent.change(await screen.findByLabelText("Record title"), {
+    target: { value: "Draft" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  const url = (await screen.findByRole("link", { name: "Draft" })).getAttribute(
+    "href",
+  );
+  expect(api.create).toHaveBeenCalledWith({
+    spaceId: "space",
+    parentPageId: "parent",
+    title: "Draft",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Board" }));
+  expect(screen.getByRole("region", { name: "All pages" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "View settings" }));
+  const groupBy = await screen.findByLabelText("Group by");
+  fireEvent.change(groupBy, { target: { value: "region" } });
+  expect(api.settings).toHaveBeenCalledWith({ groupBy: "region" });
+  fireEvent.keyDown(groupBy, { key: "Escape" });
+  const card = within(screen.getByRole("region", { name: "No value" }))
+    .getByRole("link")
+    .closest("[draggable=true]");
+  const transfer = new Map<string, string>();
+  const dataTransfer = {
+    setData: (key: string, value: string) => transfer.set(key, value),
+    getData: (key: string) => transfer.get(key),
+    get types() {
+      return [...transfer.keys()];
+    },
+  };
+  fireEvent.dragStart(card, { dataTransfer });
+  const target = screen.getByRole("region", { name: "International" });
+  fireEvent.dragOver(target, { dataTransfer });
+  expect(target.getAttribute("data-over")).toBe("true");
+  expect(within(target).getByText("Draft").getAttribute("aria-hidden")).toBe(
+    "true",
+  );
+  fireEvent.dragEnd(card);
+  expect(target.hasAttribute("data-over")).toBe(false);
+  expect(api.post).not.toHaveBeenCalled();
+  fireEvent.dragStart(card, { dataTransfer });
+  fireEvent.dragOver(target, { dataTransfer });
+  fireEvent.drop(target, {
+    dataTransfer,
+  });
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole("region", { name: "International" }))
+        .getByRole("link")
+        .getAttribute("href"),
+    ).toBe(url),
+  );
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith("/team-databases/set-cell", {
+      pageId: "parent",
+      blockId: "parent",
+      recordId: "record",
+      id: "region",
+      revision: 1,
+      value: "International",
+      previous: null,
+    }),
+  );
+  table.unmount();
+  openDatabase(false);
+  const row = (await screen.findByRole("link", { name: "Draft" })).closest(
+    "tr",
+  );
+  expect(within(row).getByText("International")).toBeTruthy();
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+});
+
+it("edits a typed column and shows its persisted value on a board card", async () => {
+  const property = {
+    id: "estimate",
+    name: "Estimate",
+    kind: "number",
+    options: [],
+    revision: 1,
+  };
+  let value: number | null = null;
+  api.list.mockResolvedValue({
+    pages: [
+      { items: [{ id: "r", title: "Draft", slugId: "draft", canEdit: true }] },
+    ],
+  });
+  api.properties.mockImplementation(async () => ({
+    properties: [property],
+    cells:
+      value === null ? [] : [{ recordId: "r", propertyId: "estimate", value }],
+  }));
+  api.post.mockImplementation(async (_url, payload) => {
+    value = payload.value;
+  });
+  const editor = openDatabase();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Estimate · Draft" }),
+  );
+  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "0" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith("/team-databases/set-cell", {
+      pageId: "parent",
+      blockId: "parent",
+      recordId: "r",
+      id: "estimate",
+      revision: 1,
+      value: 0,
+      previous: null,
+    }),
+  );
+  editor.unmount();
+  openDatabase(false);
+  await screen.findByText("Estimate");
+  fireEvent.click(screen.getByRole("button", { name: "Board" }));
+  expect(await screen.findByText("Estimate · 0")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add column" })).toBeNull();
+});
+
+it("adds a select column with its choices to an existing database", async () => {
+  const properties = [];
+  api.list.mockResolvedValue({ pages: [{ items: [] }] });
+  api.properties.mockImplementation(async () => ({
+    properties: [...properties],
+    cells: [],
+  }));
+  api.post.mockImplementation(async (_url, input) => {
+    properties.push({ ...input, id: "priority", revision: 1 });
+  });
+  openDatabase();
+  fireEvent.click(await screen.findByRole("button", { name: "Add column" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(screen.getByLabelText("Column name"), {
+    target: { value: "Priority" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Select" }));
+  for (const option of ["High", "Low"]) {
+    fireEvent.change(dialog.getByLabelText("New option"), {
+      target: { value: option },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Add option" }));
+  }
+  fireEvent.click(dialog.getByRole("button", { name: "Save column" }));
+  expect(
+    await screen.findByRole("columnheader", { name: "Priority" }),
+  ).toBeTruthy();
+  expect(api.post).toHaveBeenCalledWith(
+    "/team-databases/save-property",
+    expect.objectContaining({
+      pageId: "parent",
+      name: "Priority",
+      kind: "select",
+      options: ["High", "Low"],
+    }),
+  );
+});
+
+it("changes a column type from its header while retaining the column identity", async () => {
+  const column = {
+    id: "budget",
+    revision: 3,
+    name: "Budget",
+    kind: "text",
+    options: [],
+  };
+  api.list.mockResolvedValue({ pages: [] });
+  api.properties.mockResolvedValue({ properties: [column], cells: [] });
+  api.post
+    .mockResolvedValueOnce({ data: { kinds: ["text", "number"] } })
+    .mockResolvedValue({});
+  openDatabase();
+  fireEvent.click(await screen.findByRole("button", { name: "Budget" }));
+  const panel = within(await screen.findByRole("dialog"));
+  expect(panel.queryByRole("button", { name: "Number" })).toBeNull();
+  fireEvent.click(panel.getByRole("button", { name: /Change type/ }));
+  const number = panel.getByRole<HTMLButtonElement>("button", {
+    name: "Number",
+  });
+  await waitFor(() => expect(number.disabled).toBe(false));
+  expect(api.post).toHaveBeenCalledWith("/team-databases/type-options", {
+    pageId: "parent",
+    blockId: "parent",
+    id: column.id,
+    revision: column.revision,
+  });
+  const date = panel.getByRole<HTMLButtonElement>("button", { name: "Date" });
+  expect(date.disabled).toBe(true);
+  fireEvent.click(date);
+  expect(panel.queryByRole("button", { name: "Save column" })).toBeNull();
+  fireEvent.click(number);
+  fireEvent.click(panel.getByRole("button", { name: "Save column" }));
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith("/team-databases/save-property", {
+      ...column,
+      blockId: "parent",
+      pageId: "parent",
+      kind: "number",
+    }),
+  );
+});
+
+it("creates a Number column directly from the inline name and type picker", async () => {
+  api.list.mockResolvedValue({ pages: [] });
+  api.post.mockResolvedValue({});
+  openDatabase();
+  fireEvent.click(await screen.findByRole("button", { name: "Add column" }));
+  const input = within(screen.getByRole("table")).getByRole("textbox", {
+    name: "Column name",
+  });
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Add column" }),
+  );
+  fireEvent.change(input, { target: { value: "Budget" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Number" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(api.post).toHaveBeenCalledWith(
+    "/team-databases/save-property",
+    expect.objectContaining({
+      pageId: "parent",
+      name: "Budget",
+      kind: "number",
+      options: [],
+    }),
+  );
+});
+
+it("starts independent blocks empty and associates new records with their own block", async () => {
+  const rows: Partial<IPage>[] = [];
+  api.list.mockImplementation(async ({ blockId }) => ({
+    pages: [{ items: rows.filter((r) => r.teamDatabaseId === blockId) }],
+  }));
+  api.create.mockImplementation(async (input) => {
+    rows.push({ ...input, id: "first", slugId: "first" });
+  });
+  const first = openDatabase(true, "first-db");
+  expect(
+    await screen.findByRole("columnheader", { name: "Name" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("columnheader", { name: "Status" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "New" }));
+  fireEvent.change(screen.getByLabelText("Record title"), {
+    target: { value: "Only in the first database" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await screen.findByRole("link", { name: "Only in the first database" });
+  first.unmount();
+  openDatabase(true, "second-db");
+  await screen.findByRole("columnheader", { name: "Name" });
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(api.properties).toHaveBeenCalledWith("parent", "second-db");
+  expect(api.list).toHaveBeenCalledWith({
+    pageId: "parent",
+    blockId: "second-db",
+  });
+});
+
+it("renames the primary column and edits the linked record page title", async () => {
+  let name = "Name",
+    title = "Draft";
+  api.list.mockImplementation(async () => ({
+    pages: [{ items: [{ id: "r", slugId: "r", title, canEdit: true }] }],
+  }));
+  api.properties.mockImplementation(async () => ({
+    titleProperty: { id: "db", name, kind: "text", options: [], revision: 1 },
+    properties: [],
+    cells: [],
+  }));
+  api.post.mockImplementation(async (_path, input) => {
+    name = input.name;
+  });
+  api.update.mockImplementation(async (input) => {
+    title = input.title;
+  });
+  openDatabase(true, "db");
+  fireEvent.click(await screen.findByRole("button", { name: "Name" }));
+  const panel = within(await screen.findByRole("dialog"));
+  expect(panel.queryByText("Change type")).toBeNull();
+  expect(panel.queryByText("Delete column")).toBeNull();
+  fireEvent.change(panel.getByLabelText("Column name"), {
+    target: { value: "Program" },
+  });
+  fireEvent.click(panel.getByRole("button", { name: "Save column" }));
+  await screen.findByRole("button", { name: "Program" });
+  expect(api.post).toHaveBeenCalledWith(
+    "/team-databases/save-property",
+    expect.objectContaining({
+      id: "db",
+      blockId: "db",
+      kind: "text",
+      name: "Program",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Rename page Draft" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Program" }), {
+    target: { value: "New title" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("link", { name: "New title" })).toBeTruthy();
+  expect(api.update).toHaveBeenCalledWith({ pageId: "r", title: "New title" });
+});
+
+it("creates a card with its typed group value in the same request", async () => {
+  api.list.mockResolvedValue({ pages: [] });
+  api.properties.mockResolvedValue({
+    properties: [
+      {
+        id: "tags",
+        name: "Tags",
+        kind: "multi-select",
+        options: ["Swiss"],
+        revision: 2,
+      },
+    ],
+    cells: [],
+  });
+  openDatabase(true, "funding", "tags");
+  fireEvent.click(await screen.findByRole("button", { name: "Board" }));
+  const lane = within(await screen.findByRole("region", { name: "Swiss" }));
+  fireEvent.click(lane.getByRole("button", { name: "New page" }));
+  fireEvent.change(lane.getByLabelText("Record title"), {
+    target: { value: "Grant" },
+  });
+  fireEvent.click(lane.getByRole("button", { name: "Add" }));
+  await waitFor(() =>
+    expect(api.create).toHaveBeenCalledWith({
+      parentPageId: "parent",
+      spaceId: "space",
+      teamDatabaseId: "funding",
+      title: "Grant",
+      initialCell: { id: "tags", revision: 2, value: ["Swiss"] },
+    }),
+  );
+});
+
+it("saves a named draft once when switching lanes and leaves the next input focused", async () => {
+  api.list.mockResolvedValue({ pages: [] });
+  api.properties.mockResolvedValue({
+    properties: [
+      {
+        id: "stage",
+        kind: "select",
+        name: "Stage",
+        revision: 1,
+        options: ["Accepted", "Applied"],
+      },
+    ],
+    cells: [],
+  });
+  let finishSave: () => void;
+  api.create.mockReturnValue(
+    new Promise<void>((resolve) => {
+      finishSave = resolve;
+    }),
+  );
+  openDatabase(true, "funding", "stage");
+  fireEvent.click(await screen.findByRole("button", { name: "Board" }));
+  const accepted = within(
+    await screen.findByRole("region", { name: "Accepted" }),
+  );
+  const applied = within(screen.getByRole("region", { name: "Applied" }));
+  const firstTrigger = accepted.getByRole("button", { name: "New page" });
+  fireEvent.click(firstTrigger);
+  const first = accepted.getByRole("textbox", { name: "Record title" });
+  expect(document.activeElement).toBe(first);
+  expect(first.closest("form").nextElementSibling).toBe(firstTrigger);
+  expect(accepted.getByText("1")).toBeTruthy();
+  fireEvent.change(first, { target: { value: "  Microsoft for Startups  " } });
+  fireEvent.click(first);
+  fireEvent.click(
+    accepted.getByRole("button", { name: "Add page to Accepted" }),
+  );
+  expect(document.activeElement).toBe(first);
+  expect(api.create).not.toHaveBeenCalled();
+
+  const nextTrigger = applied.getByRole("button", {
+    name: "Add page to Applied",
+  });
+  fireEvent.click(nextTrigger);
+  const second = applied.getByRole("textbox", { name: "Record title" });
+  expect(screen.getAllByLabelText("Record title")).toHaveLength(1);
+  expect(document.activeElement).toBe(second);
+  expect(api.create).toHaveBeenCalledTimes(1);
+  expect(api.create).toHaveBeenCalledWith({
+    parentPageId: "parent",
+    spaceId: "space",
+    teamDatabaseId: "funding",
+    title: "Microsoft for Startups",
+    initialCell: { id: "stage", revision: 1, value: "Accepted" },
+  });
+  finishSave();
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  expect(document.activeElement).toBe(second);
+  fireEvent.change(second, { target: { value: "Discard this" } });
+  fireEvent.keyDown(second, { key: "Escape" });
+  expect(document.activeElement).toBe(nextTrigger);
+  expect(screen.queryByLabelText("Record title")).toBeNull();
+  expect(api.create).toHaveBeenCalledTimes(1);
+});
+
+it("dismisses a blank draft and restores a failed click-away save for retry", async () => {
+  api.list.mockResolvedValue({ pages: [] });
+  api.create
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce({});
+  openDatabase();
+  const add = await screen.findByRole("button", { name: "New" });
+  fireEvent.click(add);
+  const first = within(screen.getByRole("table")).getByRole("textbox", {
+    name: "Record title",
+  });
+  fireEvent.change(first, { target: { value: "   " } });
+  fireEvent.click(document.body);
+  expect(screen.queryByLabelText("Record title")).toBeNull();
+  expect(api.create).not.toHaveBeenCalled();
+
+  fireEvent.click(add);
+  fireEvent.change(screen.getByLabelText("Record title"), {
+    target: { value: "Grant" },
+  });
+  fireEvent.click(document.body);
+  expect(screen.queryByLabelText("Record title")).toBeNull();
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  fireEvent.click(add);
+  const retry = screen.getByRole<HTMLInputElement>("textbox", {
+    name: "Record title",
+  });
+  expect(retry.value).toBe("Grant");
+  fireEvent.submit(retry.form);
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  expect(api.create).toHaveBeenCalledTimes(2);
+  expect(api.create.mock.calls[1]).toEqual(api.create.mock.calls[0]);
+  expect(document.activeElement).toBe(add);
+});
+
+it("uses the saved date format in the table and on cards while keeping the UTC cell value", async () => {
+  const deadline = {
+    id: "date",
+    kind: "date",
+    name: "Deadline",
+    options: [],
+    revision: 1,
+  };
+  const instant = "2026-11-30T12:30:00.000Z";
+  let settings = { dateFormat: "%Y/%m/%d", timeFormat: "" };
+  api.list.mockResolvedValue({
+    pages: [
+      { items: [{ id: "r", slugId: "r", title: "Grant", canEdit: true }] },
+    ],
+  });
+  api.properties.mockImplementation(async () => ({
+    properties: [{ ...deadline, settings }],
+    cells: [{ recordId: "r", propertyId: "date", value: instant }],
+  }));
+  api.post.mockImplementation(async (_url, input) => {
+    settings = input.settings;
+  });
+  openDatabase(true, "funding");
+  fireEvent.click(await screen.findByRole("button", { name: "Deadline" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("Date format"), {
+    target: { value: "%d/%m/%Y" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Save column" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const rendered = screen.getByRole("button", {
+    name: "Deadline · Grant",
+  }).textContent;
+  expect(rendered).toMatch(/^\d{2}\/\d{2}\/2026$/);
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(api.post).toHaveBeenCalledWith(
+    "/team-databases/save-property",
+    expect.objectContaining({
+      settings: { dateFormat: "%d/%m/%Y", timeFormat: "" },
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Board" }));
+  expect(screen.getByText("Deadline · " + rendered)).toBeTruthy();
+});

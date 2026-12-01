@@ -1,3 +1,4 @@
+import type { PropertyValue } from "@docmost/editor-ext";
 import api from "@/lib/api-client";
 import {
   ICopyPageToSpace,
@@ -20,7 +21,7 @@ import type {
   IAttachment,
 } from "@/features/attachments/types/attachment.types.ts";
 
-export async function createPage(data: Partial<IPage>): Promise<IPage> {
+export async function createPage(data: Partial<IPage> & { initialCell?: { id: string; revision: number; value: PropertyValue } }): Promise<IPage> {
   const req = await api.post<IPage>("/pages/create", data);
   return req.data;
 }

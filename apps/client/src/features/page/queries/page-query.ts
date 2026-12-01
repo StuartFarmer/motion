@@ -95,8 +95,8 @@ export async function prefetchPage(pageId: string) {
 
 export function useCreatePageMutation() {
   const { t } = useTranslation();
-  return useMutation<IPage, Error, Partial<IPageInput>>({
-    mutationFn: (data) => createPage(data),
+  return useMutation({
+    mutationFn: createPage,
     onSuccess: (data) => {
       invalidateOnCreatePage(data);
     },

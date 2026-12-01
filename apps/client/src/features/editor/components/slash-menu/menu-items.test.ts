@@ -3,6 +3,7 @@ import { Editor } from "@tiptap/core";
 import { StarterKit } from "@tiptap/starter-kit";
 import {
   RecentlyUpdated,
+  Subpages,
   type RecentlyUpdatedAttributes,
 } from "@docmost/editor-ext";
 import { getSuggestionItems } from "./menu-items";
@@ -145,4 +146,40 @@ describe("inserting a recently updated block", () => {
       });
     },
   );
+});
+
+it("gives new team databases independent IDs and retains an existing block's settings", () => {
+  const editor = new Editor({ extensions: [StarterKit, Subpages] });
+  try {
+    for (const layout of ["table", "board"] as const)
+      editor.commands.insertSubpages({ layout });
+    const blocks = editor
+      .getJSON()
+      .content.filter((n) => n.type === "subpages");
+    const ids = blocks.map((n) => n.attrs.databaseId);
+    expect(ids).toHaveLength(2);
+    expect(ids.every(Boolean)).toBe(true);
+    expect(ids[0]).not.toBe(ids[1]);
+    editor.commands.setContent({
+      type: "doc",
+      content: [
+        {
+          type: "subpages",
+          attrs: { layout: "board", databaseId: ids[0], groupBy: ids[1] },
+        },
+        { type: "subpages", attrs: { layout: "table" } },
+      ],
+    });
+    editor.commands.setContent(editor.getHTML());
+    const restored = editor
+      .getJSON()
+      .content.filter((n) => n.type === "subpages");
+    expect(restored[0].attrs).toMatchObject({
+      databaseId: ids[0],
+      groupBy: ids[1],
+    });
+    expect(restored[1].attrs.databaseId).toBeNull();
+  } finally {
+    editor.destroy();
+  }
 });

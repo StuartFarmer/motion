@@ -61,7 +61,8 @@ import {
   INTERNAL_LINK_REGEX,
   extractPageSlugId,
 } from '../../../integrations/export/utils';
-import { markdownToHtml } from '@docmost/editor-ext';
+import { markdownToHtml, type RecordProperty } from '@docmost/editor-ext';
+import { validateDatabaseValue } from './database-value';
 import { WatcherService } from '../../watcher/watcher.service';
 import { sql } from 'kysely';
 import { TransclusionService } from '../transclusion/transclusion.service';
@@ -133,12 +134,21 @@ export class PageService {
     trx?: KyselyTransaction,
     isBase: boolean = false,
   ): Promise<Page> {
+    const cell = createPageDto.initialCell;
+    if (createPageDto.teamDatabaseId && !createPageDto.parentPageId)
+      throw new BadRequestException('A database record requires a parent page');
+    if ((cell || createPageDto.parentPageId) && !trx) {
+      return this.db.transaction().execute((transaction) =>
+        this.create(userId, workspaceId, createPageDto, transaction, isBase),
+      );
+    }
     let parentPageId = undefined;
 
     // check if parent page exists
     if (createPageDto.parentPageId) {
       const parentPage = await this.pageRepo.findById(
         createPageDto.parentPageId,
+        { trx, withLock: !!cell },
       );
 
       if (
@@ -150,6 +160,17 @@ export class PageService {
       }
 
       parentPageId = parentPage.id;
+    }
+
+    const blockId = createPageDto.teamDatabaseId?.toLowerCase() ?? parentPageId;
+    if (cell) {
+      if (!parentPageId || cell.id.toLowerCase() === blockId)
+        throw new BadRequestException('Choose a database property');
+      const { rows: [property] } = await sql<RecordProperty>`SELECT id, name, kind, options, settings, revision
+        FROM team_database_properties WHERE database_id = ${parentPageId} AND block_id = ${blockId} AND id = ${cell.id} FOR SHARE`.execute(trx);
+      if (!property || property.revision !== cell.revision)
+        throw new ConflictException('Column changed. Refresh the board');
+      await validateDatabaseValue(trx, workspaceId, property, cell.value);
     }
 
     let content = undefined;
@@ -173,6 +194,7 @@ export class PageService {
       position: await this.nextPagePosition(
         createPageDto.spaceId,
         parentPageId,
+        trx,
       ),
       icon: createPageDto.icon,
       parentPageId: parentPageId,
@@ -181,10 +203,27 @@ export class PageService {
       workspaceId: workspaceId,
       lastUpdatedById: userId,
       isBase,
+      teamDatabaseId: blockId !== parentPageId ? blockId : undefined,
+      recordStatus: createPageDto.recordStatus ?? undefined,
       content,
       textContent,
       ydoc,
     }, trx);
+
+    if (parentPageId) {
+      // Defaults are snapshots at creation. A later edit to the column only affects new pages.
+      await sql`INSERT INTO team_database_cells (database_id, block_id, property_id, record_id, value)
+        SELECT database_id, block_id, id, ${page.id},
+          CASE WHEN kind = 'status' THEN settings->'defaultStatus' ELSE jsonb_build_array(${userId}::text) END
+        FROM team_database_properties WHERE database_id = ${parentPageId} AND block_id = ${blockId}
+          AND id IS DISTINCT FROM ${cell?.id ?? null}::uuid
+          AND ((kind = 'status' AND settings ? 'defaultStatus') OR (kind = 'person' AND settings->>'personDefault' = 'creator'))
+        FOR SHARE`.execute(trx);
+    }
+    if (cell && cell.value !== null) {
+      await sql`INSERT INTO team_database_cells (database_id, block_id, property_id, record_id, value)
+        VALUES (${parentPageId}, ${blockId}, ${cell.id}, ${page.id}, ${JSON.stringify(cell.value)}::text::jsonb)`.execute(trx);
+    }
 
     if (trx) {
       // Add the watcher inside the caller's transaction so the async worker
@@ -269,7 +308,11 @@ export class PageService {
       updatePageDto,
       user,
     );
-    const otherFields = { icon, ...coverFields };
+    const otherFields = {
+      icon,
+      recordStatus: updatePageDto.recordStatus ?? undefined,
+      ...coverFields,
+    };
 
     const edit = await executeTx(this.db, async (trx) => {
       const current = await this.pageRepo.findById(page.id, {
@@ -532,6 +575,7 @@ export class PageService {
     pageId?: string,
     userId?: string,
     spaceCanEdit?: boolean,
+    blockId?: string,
   ): Promise<CursorPaginationResult<Partial<Page> & { hasChildren: boolean }>> {
     let query = this.db
       .selectFrom('pages')
@@ -546,13 +590,22 @@ export class PageService {
         'spaceId',
         'creatorId',
         'isBase',
+        'recordStatus',
         'updatedAt',
         'deletedAt',
       ])
       .select((eb) => this.pageRepo.withHasChildren(eb))
+      .$if(!!blockId, qb => qb.select(['createdAt', 'lastUpdatedById'])
+        .select(eb => [this.pageRepo.withCreator(eb), this.pageRepo.withLastUpdatedBy(eb)]))
       .where('deletedAt', 'is', null)
       .where('spaceId', '=', spaceId);
 
+    if (blockId) {
+      if (!pageId) throw new BadRequestException('A database view requires a parent page');
+      query = blockId.toLowerCase() === pageId
+        ? query.where('teamDatabaseId', 'is', null)
+        : query.where('teamDatabaseId', '=', blockId);
+    }
     if (pageId) {
       query = query.where('parentPageId', '=', pageId);
     } else {
@@ -1021,6 +1074,8 @@ export class PageService {
           slugId: pageFromMap.newSlugId,
           title: title,
           icon: page.icon,
+          recordStatus: page.recordStatus,
+          teamDatabaseId: page.id !== rootPage.id || isDuplicateInSameSpace ? page.teamDatabaseId : null,
           coverPhoto,
           coverPosition: page.coverPosition,
           coverAttribution: page.coverAttribution,
@@ -1046,8 +1101,29 @@ export class PageService {
 
     const copiedRestrictions = await executeTx(this.db, async (trx) => {
       await trx.insertInto('pages').values(insertablePages).execute();
+      const copiedIds = new Map([...pageMap].map(([oldId, entry]) => [oldId, entry.newPageId] as const));
+      const mapping = sql`SELECT key::uuid AS old_id, value::uuid AS new_id
+        FROM jsonb_each_text(${JSON.stringify(Object.fromEntries(copiedIds))}::text::jsonb)`;
+      await sql`WITH copies AS (${mapping}), cloned_properties AS (
+        INSERT INTO team_database_properties (database_id, block_id, id, name, kind, options, settings, created_at)
+        SELECT copies.new_id, CASE WHEN p.block_id = p.database_id THEN copies.new_id ELSE p.block_id END,
+          CASE WHEN p.id = p.database_id AND p.block_id = p.database_id THEN copies.new_id ELSE p.id END, p.name, p.kind, p.options, p.settings, p.created_at
+        FROM team_database_properties p JOIN copies ON copies.old_id = p.database_id
+        RETURNING database_id, block_id, id
+      )
+        INSERT INTO team_database_cells (database_id, block_id, property_id, record_id, value)
+        SELECT dest.parent_page_id, coalesce(dest.team_database_id, dest.parent_page_id), c.property_id, dest.id, c.value
+        FROM team_database_cells c JOIN copies r ON r.old_id = c.record_id
+        JOIN pages dest ON dest.id = r.new_id
+        LEFT JOIN copies owner ON owner.old_id = c.database_id
+        WHERE dest.parent_page_id = coalesce(owner.new_id, c.database_id)
+          AND coalesce(dest.team_database_id, c.database_id) = c.block_id
+          AND (owner.new_id IS NULL OR EXISTS (
+            SELECT 1 FROM cloned_properties cp WHERE cp.database_id = owner.new_id AND cp.id = c.property_id
+              AND cp.block_id = coalesce(dest.team_database_id, dest.parent_page_id)
+          ))`.execute(trx);
       await this.labelRepo.copyLabelsToPages(
-        new Map([...pageMap].map(([oldId, entry]) => [oldId, entry.newPageId])),
+        copiedIds,
         trx,
       );
       return this.pagePermissionRepo.copyRestrictions(
