@@ -340,25 +340,10 @@ export class SpaceRepo {
   }
 
   withMemberCount(eb: ExpressionBuilder<DB, 'spaces'>) {
-    const subquery = eb
-      .selectFrom('spaceMembers')
-      .select('spaceMembers.userId')
-      .where('spaceMembers.userId', 'is not', null)
-      .whereRef('spaceMembers.spaceId', '=', 'spaces.id')
-      .union(
-        eb
-          .selectFrom('spaceMembers')
-          .where('spaceMembers.groupId', 'is not', null)
-          .leftJoin('groups', 'groups.id', 'spaceMembers.groupId')
-          .leftJoin('groupUsers', 'groupUsers.groupId', 'groups.id')
-          .select('groupUsers.userId')
-          .whereRef('spaceMembers.spaceId', '=', 'spaces.id'),
-      )
-      .as('userId');
-
     return eb
-      .selectFrom(subquery)
-      .select((eb) => eb.fn.count('userId').as('count'))
+      .selectFrom('effectiveSpaceMembers')
+      .select((eb) => eb.fn.countAll().as('count'))
+      .whereRef('effectiveSpaceMembers.spaceId', '=', 'spaces.id')
       .as('memberCount');
   }
 

@@ -684,7 +684,7 @@ export class AttachmentController {
     }
 
     if (!template.spaceId) {
-      return true;
+      return !user.isSpaceGuest;
     }
 
     const roles = await this.spaceMemberRepo.getUserSpaceRoles(

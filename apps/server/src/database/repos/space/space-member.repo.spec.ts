@@ -29,7 +29,6 @@ function buildRepo() {
     db as any,
     {} as any,
     new SpaceRepo(db as any, {} as any),
-    {} as any,
   );
   return { repo, queries };
 }
@@ -58,11 +57,11 @@ describe('SpaceMemberRepo archived spaces', () => {
     expect(sql).not.toContain('archived_at');
   });
 
-  it('filters archived spaces in both membership branches when asked', () => {
+  it('filters archived spaces after resolving membership when asked', () => {
     const { sql } = repo
       .getUserSpaceIdsQuery('user-1', { excludeArchived: true })
       .compile();
-    expect(countOf(sql, '"spaces"."archived_at" is null')).toBe(2);
+    expect(countOf(sql, '"spaces"."archived_at" is null')).toBe(1);
   });
 
   it('keeps the space the user is in when asked', () => {
@@ -74,8 +73,8 @@ describe('SpaceMemberRepo archived spaces', () => {
       .compile();
     expect(
       countOf(sql, '("spaces"."archived_at" is null or "spaces"."id" = $'),
-    ).toBe(2);
-    expect(parameters).toEqual(['user-1', 'space-1', 'user-1', 'space-1']);
+    ).toBe(1);
+    expect(parameters).toEqual(['user-1', 'space-1']);
   });
 
   it('lists only active spaces by default', async () => {
@@ -108,7 +107,7 @@ describe('SpaceMemberRepo archived spaces', () => {
 });
 
 describe('SpaceMemberRepo getSharedSpacesPaginated', () => {
-  const membershipCheck = '"id" in (select "spaces"."id" from "space_members"';
+  const membershipCheck = '"id" in (select "spaces"."id" from "effective_space_members"';
 
   const sharedSpacesQuery = async (viewerId: string) => {
     const { repo, queries } = buildRepo();
@@ -128,11 +127,9 @@ describe('SpaceMemberRepo getSharedSpacesPaginated', () => {
     expect(countOf(query.sql, membershipCheck)).toBe(2);
     expect(boundAfter(query, '"user_id" = ')).toEqual([
       'target-1',
-      'target-1',
-      'viewer-1',
       'viewer-1',
     ]);
-    expect(countOf(query.sql, '"spaces"."archived_at" is null')).toBe(4);
+    expect(countOf(query.sql, '"spaces"."archived_at" is null')).toBe(2);
   });
 
   it('selects basic space details without a member count', async () => {
@@ -149,30 +146,18 @@ describe('SpaceMemberRepo getSharedSpacesPaginated', () => {
 
     expect(boundAfter(query, 'where "workspace_id" = ')).toEqual(['ws-1']);
     expect(countOf(query.sql, membershipCheck)).toBe(1);
-    expect(boundAfter(query, '"user_id" = ')).toEqual(['target-1', 'target-1']);
+    expect(boundAfter(query, '"user_id" = ')).toEqual(['target-1']);
   });
 });
 
-describe('SpaceMemberRepo trashed spaces', () => {
-  let repo: SpaceMemberRepo;
-  let queries: CompiledQuery[];
-
-  beforeEach(() => {
-    ({ repo, queries } = buildRepo());
-  });
-
-  it('drops trashed spaces from both membership branches, always', () => {
-    const { sql } = repo.getUserSpaceIdsQuery('user-1').compile();
-    expect(countOf(sql, '"spaces"."deleted_at" is null')).toBe(2);
-  });
-
-  it('finds no role in a trashed space', async () => {
-    await repo.getUserSpaceRoles('user-1', 'space-1', { skipCache: true });
-    expect(countOf(queries[queries.length - 1].sql, '"spaces"."deleted_at" is null')).toBe(2);
-  });
-
-  it('gives nobody access to a trashed space', async () => {
+describe('SpaceMemberRepo effective roles', () => {
+  it('uses the same effective membership source for IDs, single-space and bulk role queries', async () => {
+    const { repo, queries } = buildRepo();
+    await repo.getUserSpaceIds('user-1');
+    await repo.getUserSpaceRoles('user-1', 'space-1');
+    await repo.getUserRolesForSpaces('user-1', ['space-1']);
     await repo.getUserIdsWithSpaceAccess(['user-1'], 'space-1');
-    expect(queries[queries.length - 1].sql).toContain('"spaces"."deleted_at" is null');
+    expect(queries).toHaveLength(4);
+    for (const query of queries) expect(query.sql).toContain('"effective_space_members"');
   });
 });

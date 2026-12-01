@@ -32,13 +32,12 @@ function buildRepo() {
     db as any,
     {} as any,
     new SpaceRepo(db as any, {} as any),
-    {} as any,
   );
   const repo = new PageRepo(
     db as any,
     spaceMemberRepo,
     { emit: jest.fn() } as any,
-    new PagePermissionRepo(db as any, {} as any, {} as any),
+    new PagePermissionRepo(db as any, {} as any),
   );
   return { repo, queries };
 }
@@ -77,9 +76,9 @@ describe('PageRepo getRecentPagesByUser', () => {
 
   it("limits pages to the viewer's active spaces", () => {
     expect(query.sql).toContain(
-      '"space_id" in (select "spaces"."id" from "space_members"',
+      '"space_id" in (select "spaces"."id" from "effective_space_members"',
     );
-    expect(countOf(query.sql, '"spaces"."archived_at" is null')).toBe(2);
+    expect(countOf(query.sql, '"spaces"."archived_at" is null')).toBe(1);
   });
 
   it('keeps only pages the viewer can open', () => {
@@ -99,7 +98,7 @@ describe('PageRepo getRecentPagesByUser', () => {
       ...boundAfter(query, '"user_id" = '),
       ...boundAfter(query, '.user_id = '),
     ];
-    expect(userBindings).toHaveLength(4);
+    expect(userBindings).toHaveLength(3);
     expect(new Set(userBindings)).toEqual(new Set(['viewer-1']));
   });
 });
@@ -127,11 +126,11 @@ describe('PageRepo getRecentlyUpdatedPages', () => {
     expect(query.sql).toContain('"pages"."deleted_at" is null');
     expect(query.sql).toContain('"spaces"."deleted_at" is null');
     expect(boundAfter(query, '"pages"."workspace_id" = ')).toEqual(['workspace']);
-    expect(boundAfter(query, '"user_id" = ')).toEqual(['viewer', 'viewer']);
+    expect(boundAfter(query, '"user_id" = ')).toEqual(['viewer']);
     expect(
       countOf(query.sql, '"spaces"."archived_at" is null or "spaces"."id" = '),
-    ).toBe(2);
-    expect(boundAfter(query, '"spaces"."id" = ')).toEqual([spaceId, spaceId]);
+    ).toBe(1);
+    expect(boundAfter(query, '"spaces"."id" = ')).toEqual([spaceId]);
     expect(boundAfter(query, 'pp.user_id = ')).toEqual(['viewer']);
     expect(boundAfter(query, 'gu.user_id = ')).toEqual(['viewer']);
     expect(query.sql).toContain('p.id = pages.id');
@@ -158,7 +157,7 @@ describe('PageRepo getRecentlyUpdatedPages', () => {
       scope: 'workspace',
       excludeSpaceIds: [thirdSpace],
     });
-    expect(query.sql).toContain('"pages"."space_id" in (select "spaces"."id" from "space_members"');
+    expect(query.sql).toContain('"pages"."space_id" in (select "spaces"."id" from "effective_space_members"');
     expect(boundAfter(query, '"pages"."space_id" = ')).toEqual([]);
     expect(boundAfter(query, '"pages"."space_id" in (')).toEqual([]);
     expect(boundAfter(query, '"pages"."space_id" not in (')).toEqual([thirdSpace]);
