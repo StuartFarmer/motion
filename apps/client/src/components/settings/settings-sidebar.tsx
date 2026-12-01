@@ -172,7 +172,7 @@ export default function SettingsSidebar() {
   const location = useLocation();
   const [active, setActive] = useState(location.pathname);
   const { goBack } = useSettingsNavigation();
-  const { isAdmin, isOwner } = useUserRole();
+  const { isAdmin, isOwner, isSpaceGuest } = useUserRole();
   const [entitlements] = useAtom(entitlementAtom);
   const [workspace] = useAtom(workspaceAtom);
   const upgradeLabel = useUpgradeLabel();
@@ -212,6 +212,7 @@ export default function SettingsSidebar() {
   };
 
   const menuItems = groupedData.map((group) => {
+    if (isSpaceGuest && group.heading !== "Account") return null;
     if (group.heading === "System" && (!isAdmin || isCloud())) {
       return null;
     }

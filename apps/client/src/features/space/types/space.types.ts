@@ -38,6 +38,9 @@ export interface ISpace {
   id: string;
   name: string;
   description: string;
+  icon?: string | null;
+  projectId?: string | null;
+  inheritProjectAccess?: boolean;
   logo?: string;
   slug: string;
   isPersonal?: boolean;

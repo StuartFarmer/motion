@@ -13,7 +13,9 @@ export const useUserRole = () => {
 
   const isMember = currentUser?.user?.role === UserRole.MEMBER;
 
-  return { isAdmin, isOwner, isMember };
+  const isSpaceGuest = currentUser?.user?.isSpaceGuest === true;
+
+  return { isAdmin, isOwner, isMember, isSpaceGuest };
 };
 
 export default useUserRole;

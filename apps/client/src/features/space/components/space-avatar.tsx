@@ -2,7 +2,11 @@ import { CustomAvatar } from "@/components/ui/custom-avatar";
 import { AvatarIconType } from "@/features/attachments/types/attachment.types";
 import type { ISpace } from "@/features/space/types/space.types";
 
-export function SpaceAvatar({ name, logo }: Pick<ISpace, "name" | "logo">) {
+export function SpaceAvatar({
+  name,
+  logo,
+  icon,
+}: Pick<ISpace, "name" | "logo" | "icon">) {
   return (
     <CustomAvatar
       component="span"
@@ -13,6 +17,7 @@ export function SpaceAvatar({ name, logo }: Pick<ISpace, "name" | "logo">) {
       variant="filled"
       size={20}
       aria-hidden
+      children={icon}
     />
   );
 }

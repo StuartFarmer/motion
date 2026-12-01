@@ -32,10 +32,13 @@ import { AvatarIconType } from "@/features/attachments/types/attachment.types";
 import { useHasFeature } from "@/ee/hooks/use-feature";
 import { Feature } from "@/ee/features";
 import { useUpgradeLabel } from "@/ee/hooks/use-upgrade-label";
+import { ProjectNavigation } from "@/features/project/components/project-navigation";
+import useUserRole from "@/hooks/use-user-role";
 
 export default function GlobalSidebar() {
   const { t } = useTranslation();
   const location = useLocation();
+  const { isSpaceGuest } = useUserRole();
   const [active, setActive] = useState(location.pathname);
   const [mobileSidebarOpened] = useAtom(mobileSidebarAtom);
   const toggleMobileSidebar = useToggleSidebar(mobileSidebarAtom);
@@ -87,6 +90,7 @@ export default function GlobalSidebar() {
   return (
     <div className={classes.navbar}>
       <ScrollArea w="100%" style={{ flex: 1 }}>
+        <ProjectNavigation />
         <div className={classes.section}>
           {mainNavItems.map((item) =>
             item.disabled ? (
@@ -184,13 +188,13 @@ export default function GlobalSidebar() {
       </ScrollArea>
 
       <div className={classes.bottomSection}>
-        <UnstyledButton
+        {!isSpaceGuest && <UnstyledButton
           className={classes.link}
           onClick={openInvite}
         >
           <IconUserPlus className={classes.linkIcon} stroke={2} />
           <span>{t("Invite People")}</span>
-        </UnstyledButton>
+        </UnstyledButton>}
         <Link
           className={classes.link}
           data-active={active.startsWith("/settings") || undefined}

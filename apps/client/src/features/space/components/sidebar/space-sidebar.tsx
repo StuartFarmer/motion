@@ -45,6 +45,7 @@ import {
 import PageImportModal from "@/features/page/components/page-import-modal.tsx";
 import { useTranslation } from "react-i18next";
 import { SwitchSpace } from "./switch-space";
+import { ProjectNavigation } from "@/features/project/components/project-navigation";
 import ExportModal from "@/components/common/export-modal";
 import {
   useFavoriteIds,
@@ -97,7 +98,9 @@ export function SpaceSidebar() {
             marginBottom: 3,
           }}
         >
-          <Group
+          {space.projectId && !space.archivedAt ? (
+            <ProjectNavigation spaceId={space.id} />
+          ) : (<Group
             gap={4}
             wrap="nowrap"
             justify="space-between"
@@ -110,7 +113,7 @@ export function SpaceSidebar() {
               isPublished={isBetaPublicSpaces() && space?.isPublished}
               isArchived={!!space?.archivedAt}
             />
-          </Group>
+          </Group>)}
         </div>
 
         <div className={classes.section}>
