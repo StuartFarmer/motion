@@ -2496,5 +2496,12 @@
   "Use default access": "Use default access",
   "Current project access: {{role}}": "Current project access: {{role}}",
   "Existing higher access is preserved.": "Existing higher access is preserved.",
-  "{{role}} from project": "{{role}} from project"
+  "{{role}} from project": "{{role}} from project",
+  "All open spaces in {{project}}": "All open spaces in {{project}}",
+  "Choose a destination": "Choose a destination",
+  "Invite people": "Invite people",
+  "Invite to": "Invite to",
+  "This invitation grants workspace membership and access through the groups you select.": "This invitation grants workspace membership and access through the groups you select.",
+  "Workspace-wide invitation (roles and groups)": "Workspace-wide invitation (roles and groups)",
+  "{{project}} / {{space}}": "{{project}} / {{space}}"
 }
