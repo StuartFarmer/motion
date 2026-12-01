@@ -228,6 +228,7 @@ export class WorkspaceService {
         const spaceInfo: CreateSpaceDto = {
           name: 'General',
           slug: 'general',
+          projectId: workspace.id,
         };
 
         const createdSpace = await this.spaceService.create(
