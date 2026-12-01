@@ -42,7 +42,7 @@ const activeProjectId = atom("");
 
 export function ProjectNavigation({ spaceId }: { spaceId?: string }) {
   const { t } = useTranslation();
-  const { isOwner } = useUserRole();
+  const { canCreateProjects } = useUserRole();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const projects = useProjects();
@@ -81,7 +81,7 @@ export function ProjectNavigation({ spaceId }: { spaceId?: string }) {
       </Alert>
     );
   }
-  if (projects.isPending || (!project && !isOwner)) return null;
+  if (projects.isPending || (!project && !canCreateProjects)) return null;
 
   return (
     <Box pb="xs">
@@ -135,7 +135,7 @@ export function ProjectNavigation({ spaceId }: { spaceId?: string }) {
               </Menu.Item>
             </>
           )}
-          {isOwner && (
+          {canCreateProjects && (
             <>
               <Menu.Divider />
               <Menu.Item
@@ -248,7 +248,7 @@ export function ProjectNavigation({ spaceId }: { spaceId?: string }) {
                   })
           }
         >
-          {dialog.type === "create-project" && isOwner && (
+          {dialog.type === "create-project" && canCreateProjects && (
             <CreateProjectForm onCreated={viewProject} />
           )}
           {dialog.type === "create-space" && project?.canManage && (

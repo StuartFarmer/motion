@@ -2,6 +2,7 @@ import { IAuthProvider } from "@/ee/security/types/security.types.ts";
 
 export interface IWorkspace {
   id: string;
+  projectOwnerId?: string | null;
   name: string;
   description: string;
   logo: string;

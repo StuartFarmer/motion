@@ -19,7 +19,7 @@ vi.mock("@/lib/api-client", () => ({ default: { post } }));
 vi.mock("@/main.tsx", async () => ({
   queryClient: new (await import("@tanstack/react-query")).QueryClient(),
 }));
-const role = vi.hoisted(() => ({ isOwner: false }));
+const role = vi.hoisted(() => ({ isOwner: false, canCreateProjects: false }));
 vi.mock("@/hooks/use-user-role", () => ({ default: () => role }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -72,6 +72,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   role.isOwner = false;
+  role.canCreateProjects = false;
   vi.resetAllMocks();
 });
 afterEach(cleanup);
@@ -153,6 +154,7 @@ it("lets appointed project admins create a private space without allowing projec
 
 it("lets the deployment owner create and switch to the first project", async () => {
   role.isOwner = true;
+  role.canCreateProjects = true;
   const projects: Project[] = [];
   post.mockImplementation(async (route, body) => {
     if (route === "/projects/create") {

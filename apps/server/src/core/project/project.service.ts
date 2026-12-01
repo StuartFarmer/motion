@@ -108,9 +108,20 @@ export class ProjectService {
   async create(actor: User, dto: CreateProjectDto) {
     if (actor.role !== UserRole.OWNER)
       throw new ForbiddenException(
-        'Only a deployment owner can create projects',
+        'Only the deployment owner can create projects',
       );
     return this.db.transaction().execute(async (trx) => {
+      const owner = await trx
+        .selectFrom('workspaces')
+        .select('id')
+        .where('id', '=', actor.workspaceId)
+        .where('projectOwnerId', '=', actor.id)
+        .forShare()
+        .executeTakeFirst();
+      if (!owner)
+        throw new ForbiddenException(
+          'Only the deployment owner can create projects',
+        );
       const project = await trx
         .insertInto('projects')
         .values({

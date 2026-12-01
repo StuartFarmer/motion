@@ -3,6 +3,7 @@ import { CamelCasePlugin, Kysely, sql } from 'kysely';
 import { PostgresJSDialect } from 'kysely-postgres-js';
 import postgres = require('postgres');
 import { up as migrateProjects } from '../../database/migrations/20261201T090000-project-access';
+import { up as designateOwner } from '../../database/migrations/20261201T235958-project-owner';
 import { User } from '@docmost/db/types/entity.types';
 import { ProjectService } from './project.service';
 
@@ -37,7 +38,7 @@ const url = process.env.TEAM_DATABASE_TEST_DATABASE_URL;
         const tables = [
           'CREATE FUNCTION gen_uuid_v7() RETURNS uuid LANGUAGE sql AS $$ SELECT gen_random_uuid() $$',
           'CREATE TABLE workspaces (id uuid PRIMARY KEY)',
-          'CREATE TABLE users (id uuid PRIMARY KEY, workspace_id uuid, name text, email text, role text, deleted_at timestamptz)',
+          'CREATE TABLE users (id uuid PRIMARY KEY, workspace_id uuid, name text, email text, role text, deleted_at timestamptz, created_at timestamptz DEFAULT now(), deactivated_at timestamptz)',
           'CREATE TABLE spaces (id uuid PRIMARY KEY, workspace_id uuid, name text, slug text, logo text, is_personal boolean DEFAULT false, deleted_at timestamptz, archived_at timestamptz)',
           'CREATE TABLE space_members (space_id uuid, user_id uuid, group_id uuid, role text)',
           'CREATE TABLE group_users (group_id uuid, user_id uuid)',
@@ -56,6 +57,19 @@ const url = process.env.TEAM_DATABASE_TEST_DATABASE_URL;
           .values({ spaceId: legacy, userId: owner.id, role: 'admin' })
           .execute();
         await migrateProjects(db);
+        const secondOwner = {
+          id: randomUUID(),
+          workspaceId,
+          role: 'owner',
+        } as User;
+        await db
+          .insertInto('users')
+          .values({ ...secondOwner, createdAt: new Date('2100-01-01') })
+          .execute();
+        await designateOwner(db);
+        await expect(
+          service.create(secondOwner, { name: 'Another project' }),
+        ).rejects.toThrow();
 
         const visible = async (user: User) =>
           (await service.list(user)).projects.flatMap((p) =>

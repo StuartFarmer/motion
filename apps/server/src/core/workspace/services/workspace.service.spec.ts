@@ -16,6 +16,7 @@ function buildService() {
   };
   const workspaceRepo = {
     findById: jest.fn().mockResolvedValue({ id: workspaceId }),
+    updateWorkspace: jest.fn(),
   };
   const userRepo = {
     findById: jest.fn().mockResolvedValue({
@@ -25,6 +26,7 @@ function buildService() {
       deletedAt: null,
     }),
     updateUser: jest.fn(),
+    roleCountByWorkspaceId: jest.fn().mockResolvedValue(2),
   };
   const repoDeletingByUser = () => ({
     deleteByUserAndWorkspace: jest.fn(),
@@ -57,19 +59,55 @@ function buildService() {
     { recheckAccess: jest.fn() } as any,
   );
 
-  return { service, trx, integrationConnectionRepo };
+  return { service, trx, integrationConnectionRepo, workspaceRepo, userRepo };
 }
 
 describe('WorkspaceService user offboarding', () => {
+  it('only hands off project creation when the designated owner steps down', async () => {
+    const { service, trx, workspaceRepo, userRepo } = buildService();
+    const owner = { id: userId, role: UserRole.OWNER } as any;
+    const nextOwner = { id: 'next-owner', role: UserRole.OWNER } as any;
+    workspaceRepo.findById.mockResolvedValue({
+      id: workspaceId,
+      projectOwnerId: userId,
+    });
+    userRepo.findById.mockResolvedValue(owner);
+    const change = { userId, role: UserRole.MEMBER };
+
+    await expect(
+      service.updateWorkspaceUserRole(nextOwner, change, workspaceId),
+    ).rejects.toThrow('deployment owner');
+    expect(userRepo.updateUser).not.toHaveBeenCalled();
+
+    const owners = {
+      select: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      executeTakeFirstOrThrow: jest.fn().mockResolvedValue(nextOwner),
+    };
+    Object.assign(trx, { selectFrom: () => owners });
+    await service.updateWorkspaceUserRole(owner, change, workspaceId);
+    expect(workspaceRepo.updateWorkspace).toHaveBeenCalledWith(
+      { projectOwnerId: nextOwner.id },
+      workspaceId,
+      trx,
+    );
+    expect(userRepo.updateUser).toHaveBeenCalledWith(
+      { role: UserRole.MEMBER },
+      userId,
+      workspaceId,
+      trx,
+    );
+  });
+
   it('deletes personal integration connections on deactivation', async () => {
     const { service, trx, integrationConnectionRepo } = buildService();
 
     await service.deactivateUser(authUser, userId, workspaceId);
 
-    expect(integrationConnectionRepo.deleteUserConnections).toHaveBeenCalledWith(
-      userId,
-      trx,
-    );
+    expect(
+      integrationConnectionRepo.deleteUserConnections,
+    ).toHaveBeenCalledWith(userId, trx);
   });
 
   it('deletes personal integration connections on deletion', async () => {
@@ -79,9 +117,8 @@ describe('WorkspaceService user offboarding', () => {
 
     expect(trx.deleteFrom).toHaveBeenCalledWith('projectMembers');
     expect(trx.deleteFrom).toHaveBeenCalledWith('spaceAccessOverrides');
-    expect(integrationConnectionRepo.deleteUserConnections).toHaveBeenCalledWith(
-      userId,
-      trx,
-    );
+    expect(
+      integrationConnectionRepo.deleteUserConnections,
+    ).toHaveBeenCalledWith(userId, trx);
   });
 });

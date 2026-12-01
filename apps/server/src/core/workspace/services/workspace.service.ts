@@ -19,7 +19,7 @@ import { KyselyDB, KyselyTransaction } from '@docmost/db/types/kysely.types';
 import { executeTx } from '@docmost/db/utils';
 import { InjectKysely } from 'nestjs-kysely';
 import { Feature } from '../../../common/features';
-import { User } from '@docmost/db/types/entity.types';
+import { User, Workspace } from '@docmost/db/types/entity.types';
 import { GroupUserRepo } from '@docmost/db/repos/group/group-user.repo';
 import { GroupRepo } from '@docmost/db/repos/group/group.repo';
 import { PaginationOptions } from '@docmost/db/pagination/pagination-options';
@@ -180,6 +180,7 @@ export class WorkspaceService {
         const workspace = await this.workspaceRepo.insertWorkspace(
           {
             name: createWorkspaceDto.name,
+            projectOwnerId: user.id,
             description: createWorkspaceDto.description,
             hostname,
             status,
@@ -883,7 +884,7 @@ export class WorkspaceService {
         !user.deletedAt &&
         !user.deactivatedAt
       ) {
-        await this.validateLastWorkspaceOwner(workspaceId, trx);
+        await this.validateOwnerDeparture(workspace, user.id, authUser.id, trx);
       }
 
       await this.userRepo.updateUser(
@@ -995,7 +996,7 @@ export class WorkspaceService {
       }
 
       if (user.role === UserRole.OWNER) {
-        await this.validateLastWorkspaceOwner(workspaceId, trx);
+        await this.validateOwnerDeparture(workspace, user.id, authUser.id, trx);
       }
 
       await this.userRepo.updateUser(
@@ -1098,7 +1099,7 @@ export class WorkspaceService {
       }
 
       if (user.role === UserRole.OWNER && !user.deactivatedAt) {
-        await this.validateLastWorkspaceOwner(workspaceId, trx);
+        await this.validateOwnerDeparture(workspace, user.id, authUser.id, trx);
       }
 
       await this.userRepo.updateUser(
@@ -1164,10 +1165,13 @@ export class WorkspaceService {
     }
   }
 
-  private async validateLastWorkspaceOwner(
-    workspaceId: string,
+  private async validateOwnerDeparture(
+    workspace: Workspace,
+    departingId: string,
+    actingId: string,
     trx: KyselyTransaction,
   ): Promise<void> {
+    const workspaceId = workspace.id;
     const workspaceOwnerCount = await this.userRepo.roleCountByWorkspaceId(
       UserRole.OWNER,
       workspaceId,
@@ -1178,5 +1182,28 @@ export class WorkspaceService {
         'There must be at least one workspace owner',
       );
     }
+    // The caller already holds the workspace lock. Only the designated owner can hand off that role.
+    if (workspace.projectOwnerId !== departingId) return;
+    if (actingId !== departingId) {
+      throw new ForbiddenException(
+        'The deployment owner must transfer ownership before being removed',
+      );
+    }
+    const successor = await trx
+      .selectFrom('users')
+      .select('id')
+      .where('workspaceId', '=', workspaceId)
+      .where('role', '=', UserRole.OWNER)
+      .where('id', '!=', departingId)
+      .where('deletedAt', 'is', null)
+      .where('deactivatedAt', 'is', null)
+      .orderBy('createdAt')
+      .orderBy('id')
+      .executeTakeFirstOrThrow();
+    await this.workspaceRepo.updateWorkspace(
+      { projectOwnerId: successor.id },
+      workspaceId,
+      trx,
+    );
   }
 }
