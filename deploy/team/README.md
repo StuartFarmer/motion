@@ -47,8 +47,8 @@ For an existing Linux host with Docker Compose v2.24 or newer, run `sudo bash de
 
 ## Ship a feature
 
-1. Open a PR into `main`. CI builds the fork, runs the database property and UI tests, applies migrations to disposable PostgreSQL, and recreates the app to check that database rows and uploads survive.
-2. Merge it. **Team staging** publishes the tested image to GHCR. The host pulls it and records the digest after the readiness check passes. Test the feature with staging data.
+1. Branch from the fork’s `dev` and open a PR back to `dev`. CI builds the fork, runs the database property and UI tests, applies migrations to disposable PostgreSQL, and recreates the app to check that database rows and uploads survive.
+2. When `dev` is ready for staging, open a release PR from `dev` to `main`. Merging it runs **Team staging**, which publishes the tested image to GHCR. The host pulls it and records the digest after the readiness check passes. Test the release with staging data.
 3. Run **Actions → Promote Motion to production** on `main` and paste the `sha256:…` digest from the successful staging run. GitHub checks that exact digest is live on staging. The host independently checks its staging receipt before starting production. The workflow finishes after the production URL serves that digest and reports healthy database and Redis connections.
 
 Only the app image is promoted. Staging pages, users and uploads stay in staging. Production has a write interruption during the checkpoint and app restart. For large changes to the schema, use additive migrations first and remove old fields in a later release.

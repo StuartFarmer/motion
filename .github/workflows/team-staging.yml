@@ -2,7 +2,7 @@ name: Team staging
 
 on:
   pull_request:
-    branches: [main]
+    branches: [dev, main]
   push:
     branches: [main]
   workflow_dispatch:
