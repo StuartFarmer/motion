@@ -250,8 +250,34 @@ it("edits a typed column and shows its persisted value on a board card", async (
   openDatabase(false);
   await screen.findByText("Estimate");
   fireEvent.click(screen.getByRole("button", { name: "Board" }));
-  expect(await screen.findByText("Estimate · 0")).toBeTruthy();
+  const field = await screen.findByText("Estimate", { selector: "dt" });
+  expect(field.nextElementSibling?.textContent).toBe("0");
   expect(screen.queryByRole("button", { name: "Add column" })).toBeNull();
+});
+
+it("shows the saved cover on a board card and keeps the page link when the image fails", async () => {
+  const coverPhoto = "/api/files/496d8fbc-623f-4835-95e3-054b26765959/team.jpg";
+  api.list.mockResolvedValue({
+    pages: [
+      {
+        items: [
+          { id: "a", title: "Team", slugId: "team", coverPhoto },
+          { id: "b", title: "Notes", slugId: "notes", coverPhoto: null },
+        ],
+      },
+    ],
+  });
+  openDatabase(false);
+  fireEvent.click(await screen.findByRole("button", { name: "Board" }));
+  const lane = await screen.findByRole("region", { name: "All pages" });
+  const photos = lane.querySelectorAll("img");
+  expect(photos).toHaveLength(1);
+  expect(photos[0].src).toContain(
+    "/files/496d8fbc-623f-4835-95e3-054b26765959/team.jpg",
+  );
+  fireEvent.error(photos[0]);
+  expect(lane.querySelector("img:not([hidden])")).toBeNull();
+  expect(within(lane).getByRole("link", { name: "Team" })).toBeTruthy();
 });
 
 it("adds a select column with its choices to an existing database", async () => {
@@ -614,7 +640,10 @@ it("uses the saved date format in the table and on cards while keeping the UTC c
     }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Board" }));
-  expect(screen.getByText("Deadline · " + rendered)).toBeTruthy();
+  expect(
+    screen.getByText("Deadline", { selector: "dt" }).nextElementSibling
+      ?.textContent,
+  ).toBe(rendered);
 });
 
 const targetPageId = "442c079a-7b67-47a2-944a-b737d8c6b3be";
@@ -814,8 +843,13 @@ it("links records across searches and spaces, and shows read-only computed value
   expect(
     lane.getByRole("link", { name: second.title }).getAttribute("href"),
   ).toBe("/s/sales/p/south-efgh");
-  expect(lane.getByText("Regions · Spain, France")).toBeTruthy();
-  expect(lane.getByText("Total · 0")).toBeTruthy();
+  expect(
+    lane.getByText("Regions", { selector: "dt" }).nextElementSibling
+      ?.textContent,
+  ).toBe("Spain, France");
+  expect(
+    lane.getByText("Total", { selector: "dt" }).nextElementSibling?.textContent,
+  ).toBe("0");
   expect(lane.queryByLabelText("Move Deal")).toBeNull();
   fireEvent.click(lane.getByRole("button", { name: "New page" }));
   fireEvent.change(lane.getByLabelText("Record title"), {
