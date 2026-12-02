@@ -537,7 +537,7 @@ export class PageService {
         'deletedAt',
       ])
       .select((eb) => this.pageRepo.withHasChildren(eb))
-      .$if(!!blockId, qb => qb.select(['createdAt', 'lastUpdatedById'])
+      .$if(!!blockId, qb => qb.select(['createdAt', 'lastUpdatedById', 'coverPosition'])
         .select(eb => [this.pageRepo.withCreator(eb), this.pageRepo.withLastUpdatedBy(eb)]))
       .where('deletedAt', 'is', null)
       .where('spaceId', '=', spaceId);

@@ -34,6 +34,7 @@ import {
 import {
   IconAlignLeft,
   IconCalendar,
+  IconCheck,
   IconChevronRight,
   IconSwitchHorizontal,
   IconTrash,
@@ -216,7 +217,7 @@ export function PropertyHeader({
                     (event.key === "Tab" && !event.shiftKey)
                   ) {
                     event.preventDefault();
-                    panel.current?.querySelector("button")?.focus();
+                    panel.current?.querySelector("input")?.focus();
                   }
                 }}
               />
@@ -238,7 +239,12 @@ export function PropertyHeader({
               {property ? (
                 <>
                   <PropertyIcon kind={property.kind} />
-                  {property.name}
+                  <span>{property.name}</span>
+                  <IconChevronDown
+                    className={styles.headerChevron}
+                    size={13}
+                    aria-hidden
+                  />
                 </>
               ) : (
                 <>
@@ -263,7 +269,7 @@ export function PropertyHeader({
             adding &&
             event.shiftKey &&
             event.key === "Tab" &&
-            event.target === panel.current?.querySelector("button")
+            event.target === panel.current?.querySelector("input")
           ) {
             event.preventDefault();
             input.current?.focus();
@@ -317,6 +323,12 @@ function PropertySettings({
   }
   const [pane, setPane] = useState<"main" | "types" | "delete">(
     property ? "main" : "types",
+  );
+  const [typeSearch, setTypeSearch] = useState("");
+  const matchingKinds = propertyKinds.filter((value) =>
+    t(propertyTypes[value].label)
+      .toLocaleLowerCase()
+      .includes(typeSearch.trim().toLocaleLowerCase()),
   );
   const changeTypeButton = useRef<HTMLButtonElement>(null);
   const isTitle = property?.id === blockId;
@@ -417,7 +429,10 @@ function PropertySettings({
               ref={changeTypeButton}
               aria-expanded={pane === "types"}
               className={styles.action}
-              onClick={() => setPane(pane === "types" ? "main" : "types")}
+              onClick={() => {
+                setTypeSearch("");
+                setPane(pane === "types" ? "main" : "types");
+              }}
             >
               <IconSwitchHorizontal size={16} />
               {t("Change type")}
@@ -432,11 +447,24 @@ function PropertySettings({
             aria-label={t("Property type")}
             className={styles.typeGroup}
           >
-            <Text size="xs" fw={600} c="dimmed" mb={4}>
-              {t("Select type")}
-            </Text>
+            <TextInput
+              size="xs"
+              leftSection={<IconSearch size={14} />}
+              aria-label={t("Search field types")}
+              placeholder={t("Search field types")}
+              value={typeSearch}
+              onChange={(event) => setTypeSearch(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowDown" && event.key !== "Enter") return;
+                event.preventDefault();
+                event.currentTarget
+                  .closest('[role="group"]')
+                  ?.querySelector<HTMLButtonElement>("button:enabled")
+                  ?.focus();
+              }}
+            />
             <div className={styles.typeGrid}>
-              {propertyKinds.map((value) => (
+              {matchingKinds.map((value) => (
                 <button
                   key={value}
                   type="button"
@@ -471,8 +499,20 @@ function PropertySettings({
                 >
                   <PropertyIcon kind={value} />
                   {t(propertyTypes[value].label)}
+                  {kind === value && (
+                    <IconCheck
+                      className={styles.selectedType}
+                      size={14}
+                      aria-hidden
+                    />
+                  )}
                 </button>
               ))}
+              {!matchingKinds.length && (
+                <Text size="xs" c="dimmed" p="xs">
+                  {t("No matching types")}
+                </Text>
+              )}
             </div>
             {property && typeOptions.isFetching && (
               <Text size="xs" c="dimmed" role="status">

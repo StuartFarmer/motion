@@ -12,6 +12,10 @@ import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import type { IPage } from "@/features/page/types/page.types";
+import type {
+  NamedDatabaseView,
+  DatabaseViewSettings,
+} from "@docmost/editor-ext";
 import { PageDatabase } from "./page-database-block";
 
 const api = vi.hoisted(() => ({
@@ -73,6 +77,8 @@ function openDatabase(
   function View() {
     const [groupBy, setGroupBy] = useState(savedGroup);
     const [layout, setLayout] = useState<"table" | "board">("table");
+    const [savedViews, setSavedViews] = useState<NamedDatabaseView[]>([]);
+    const [viewSettings, setViewSettings] = useState<DatabaseViewSettings>({});
     return (
       <PageDatabase
         pageId="parent"
@@ -81,10 +87,14 @@ function openDatabase(
         editable={editable}
         blockId={blockId}
         groupBy={groupBy}
+        viewSettings={viewSettings}
+        savedViews={savedViews}
         onSettingsChange={(changes) => {
           api.settings(changes);
           if (changes.groupBy !== undefined) setGroupBy(changes.groupBy);
           if (changes.layout) setLayout(changes.layout);
+          if (changes.savedViews) setSavedViews(changes.savedViews);
+          if (changes.viewSettings) setViewSettings(changes.viewSettings);
         }}
       />
     );
@@ -255,7 +265,7 @@ it("edits a typed column and shows its persisted value on a board card", async (
   expect(screen.queryByRole("button", { name: "Add column" })).toBeNull();
 });
 
-it("shows the saved cover on a board card and keeps the page link when the image fails", async () => {
+it("shows the same saved cover in the grid and on a board card, keeping the page link when the image fails", async () => {
   const coverPhoto = "/api/files/496d8fbc-623f-4835-95e3-054b26765959/team.jpg";
   api.list.mockResolvedValue({
     pages: [
@@ -268,6 +278,10 @@ it("shows the saved cover on a board card and keeps the page link when the image
     ],
   });
   openDatabase(false);
+  const rowLink = await screen.findByRole("link", { name: "Team" });
+  expect(rowLink.querySelector("img")?.getAttribute("src")).toContain(
+    "team.jpg",
+  );
   fireEvent.click(await screen.findByRole("button", { name: "Board" }));
   const lane = await screen.findByRole("region", { name: "All pages" });
   const photos = lane.querySelectorAll("img");
@@ -924,4 +938,77 @@ it("replaces the linked record in a single-record relation, then clears it", asy
     ),
   );
   expect(screen.queryByRole("link", { name: second.title })).toBeNull();
+});
+
+it("keeps a named grid's filter separate and shows the same wiki records in both views", async () => {
+  api.list.mockResolvedValue({
+    pages: [
+      {
+        items: [
+          { id: "a", slugId: "a", title: "City grant" },
+          { id: "b", slugId: "b", title: "Seed grant" },
+        ],
+      },
+    ],
+  });
+  openDatabase();
+  fireEvent.click(await screen.findByRole("button", { name: "Add view" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Add view" }));
+  fireEvent.change(dialog.getByRole("textbox", { name: /View name/ }), {
+    target: { value: "City funding" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Create view" }));
+  expect(
+    (await screen.findByRole("button", { name: "City funding" })).getAttribute(
+      "aria-pressed",
+    ),
+  ).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+  const filter = within(await screen.findByRole("dialog", { name: "Filter" }));
+  fireEvent.change(filter.getByRole("textbox"), { target: { value: "City" } });
+  fireEvent.click(filter.getByRole("button", { name: "Apply" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("link", { name: "Seed grant" })).toBeNull(),
+  );
+  const grant = screen
+    .getByRole("link", { name: "City grant" })
+    .getAttribute("href");
+  fireEvent.click(screen.getByRole("button", { name: "Table" }));
+  expect(await screen.findByRole("link", { name: "Seed grant" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "City funding" }));
+  expect(screen.queryByRole("link", { name: "Seed grant" })).toBeNull();
+  expect(
+    screen.getByRole("link", { name: "City grant" }).getAttribute("href"),
+  ).toBe(grant);
+  expect(api.create).not.toHaveBeenCalled();
+});
+
+it("searches column types from the heading and creates an inline draft from the grid footer", async () => {
+  api.list.mockResolvedValue({ pages: [{ items: [] }] });
+  openDatabase();
+  fireEvent.click(await screen.findByRole("button", { name: "Add column" }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Add column" }),
+  );
+  fireEvent.change(dialog.getByLabelText("Search field types"), {
+    target: { value: "roll" },
+  });
+  expect(dialog.getByRole("button", { name: "Rollup" })).toBeTruthy();
+  expect(dialog.queryByRole("button", { name: "Number" })).toBeNull();
+  fireEvent.keyDown(dialog.getByLabelText("Search field types"), {
+    key: "Escape",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "New record" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Record title" }), {
+    target: { value: "Grant" },
+  });
+  fireEvent.click(screen.getByRole("columnheader", { name: "Row number" }));
+  await waitFor(() =>
+    expect(api.create).toHaveBeenCalledWith({
+      spaceId: "space",
+      parentPageId: "parent",
+      title: "Grant",
+    }),
+  );
+  expect(screen.queryByRole("textbox", { name: "Record title" })).toBeNull();
 });
