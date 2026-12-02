@@ -59,8 +59,9 @@ import {
   INTERNAL_LINK_REGEX,
   extractPageSlugId,
 } from '../../../integrations/export/utils';
-import { markdownToHtml, type RecordProperty } from '@docmost/editor-ext';
-import { validateDatabaseValue } from './database-value';
+import { isModelProperty, markdownToHtml, type RecordProperty } from '@docmost/editor-ext';
+import { lockModelSchema, validateDatabaseValue } from './database-value';
+import { copyDatabaseRecords } from './copy-database-records';
 import { WatcherService } from '../../watcher/watcher.service';
 import { sql } from 'kysely';
 import { TransclusionService } from '../transclusion/transclusion.service';
@@ -164,6 +165,8 @@ export class PageService {
         FROM team_database_properties WHERE database_id = ${parentPageId} AND block_id = ${blockId} AND id = ${cell.id} FOR SHARE`.execute(trx);
       if (!property || property.revision !== cell.revision)
         throw new ConflictException('Column changed. Refresh the board');
+      if (isModelProperty(property.kind))
+        throw new BadRequestException('Set linked records in the table after creating the page');
       await validateDatabaseValue(trx, workspaceId, property, cell.value);
     }
 
@@ -1039,28 +1042,10 @@ export class PageService {
     );
 
     const copiedRestrictions = await executeTx(this.db, async (trx) => {
+      await lockModelSchema(trx, authUser.workspaceId);
       await trx.insertInto('pages').values(insertablePages).execute();
       const copiedIds = new Map([...pageMap].map(([oldId, entry]) => [oldId, entry.newPageId] as const));
-      const mapping = sql`SELECT key::uuid AS old_id, value::uuid AS new_id
-        FROM jsonb_each_text(${JSON.stringify(Object.fromEntries(copiedIds))}::text::jsonb)`;
-      await sql`WITH copies AS (${mapping}), cloned_properties AS (
-        INSERT INTO team_database_properties (database_id, block_id, id, name, kind, options, settings, created_at)
-        SELECT copies.new_id, CASE WHEN p.block_id = p.database_id THEN copies.new_id ELSE p.block_id END,
-          CASE WHEN p.id = p.database_id AND p.block_id = p.database_id THEN copies.new_id ELSE p.id END, p.name, p.kind, p.options, p.settings, p.created_at
-        FROM team_database_properties p JOIN copies ON copies.old_id = p.database_id
-        RETURNING database_id, block_id, id
-      )
-        INSERT INTO team_database_cells (database_id, block_id, property_id, record_id, value)
-        SELECT dest.parent_page_id, coalesce(dest.team_database_id, dest.parent_page_id), c.property_id, dest.id, c.value
-        FROM team_database_cells c JOIN copies r ON r.old_id = c.record_id
-        JOIN pages dest ON dest.id = r.new_id
-        LEFT JOIN copies owner ON owner.old_id = c.database_id
-        WHERE dest.parent_page_id = coalesce(owner.new_id, c.database_id)
-          AND coalesce(dest.team_database_id, c.database_id) = c.block_id
-          AND (owner.new_id IS NULL OR EXISTS (
-            SELECT 1 FROM cloned_properties cp WHERE cp.database_id = owner.new_id AND cp.id = c.property_id
-              AND cp.block_id = coalesce(dest.team_database_id, dest.parent_page_id)
-          ))`.execute(trx);
+      await copyDatabaseRecords(trx, copiedIds, authUser, this.pagePermissionRepo.canUserAccessPageExpression(authUser.id));
       await this.labelRepo.copyLabelsToPages(
         copiedIds,
         trx,
