@@ -29,6 +29,34 @@ div.canvas > section {
   font-variant-numeric: tabular-nums;
 }
 
+.summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 2px 6px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.summary strong {
+  color: var(--mantine-color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.canvas .coloredCard {
+  border-inline-start: 3px solid
+    light-dark(var(--tag-dark, #52514e), var(--tag-light, #e7e6e4));
+}
+
+.coloredCard > .cardBody {
+  /* Default-colored property tags use their own palette inside an accented card. */
+  --tag-dark: initial;
+  --tag-light: initial;
+}
+
 .cover {
   width: 100%;
   aspect-ratio: 2 / 1;

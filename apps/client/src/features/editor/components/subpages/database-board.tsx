@@ -10,6 +10,7 @@ import {
   hasOptions,
   optionLabel,
   pageField,
+  type ChoiceColor,
   type PropertyValue,
   type RecordProperty,
 } from "@docmost/editor-ext";
@@ -26,6 +27,11 @@ import {
 } from "./board-groups";
 import type { LinkedRecords } from "./property-model";
 import { PropertyContent, PropertyIcon } from "./database-properties";
+import {
+  isNumericProperty,
+  LaneSummary,
+  type BoardSummary,
+} from "./board-summary";
 import styles from "./database.module.css";
 import board from "./database-board.module.css";
 import choiceStyles from "./property-choice.module.css";
@@ -46,6 +52,8 @@ type BoardProps = {
   refresh: () => Promise<unknown>;
   recordLink: (record: IPage) => ReactNode;
   properties: RecordProperty[];
+  summary?: BoardSummary;
+  colorFor?: (record: IPage) => ChoiceColor | undefined;
   cellValue: (record: IPage, property: RecordProperty) => PropertyValue;
   people?: Record<string, string>;
   linkedRecords?: LinkedRecords;
@@ -55,21 +63,27 @@ type BoardProps = {
   draftForm: ReactNode;
 };
 
-function CardCover({ record }: { record: IPage }) {
+export function RecordCover({
+  record,
+  className = board.cover,
+}: {
+  record: IPage;
+  className?: string;
+}) {
   const cover = resolveCover(record.coverPhoto);
   if (!cover) return null;
   if (cover.kind === "color")
     return (
-      <div
+      <span
         aria-hidden="true"
-        className={board.cover}
+        className={className}
         style={{ backgroundColor: cover.color }}
       />
     );
   return (
     <img
       key={cover.src}
-      className={board.cover}
+      className={className}
       src={cover.src}
       style={{
         objectPosition: `50% ${getCoverPosition(record.coverPosition)}%`,
@@ -93,6 +107,8 @@ export function DatabaseBoard({
   refresh,
   recordLink,
   properties,
+  summary,
+  colorFor,
   cellValue,
   people = {},
   linkedRecords,
@@ -120,6 +136,9 @@ export function DatabaseBoard({
       ? move.variables.next
       : valueOf(record);
   const lanes = boardLanes(group, records.map(valueFor));
+  const summaryField = properties.find((p) => p.id === summary?.field);
+  const cardValue = (record: IPage, p: RecordProperty) =>
+    p.id === group?.id ? valueFor(record) : cellValue(record, p);
   const buckets = new Map<LaneValue, IPage[]>();
   for (const record of records) {
     for (const lane of groupValues(valueFor(record))) {
@@ -259,6 +278,13 @@ export function DatabaseBoard({
                   </button>
                 )}
               </div>
+              {summary && summaryField && isNumericProperty(summaryField) && (
+                <LaneSummary
+                  field={summaryField}
+                  operation={summary.operation}
+                  values={rows.map((record) => cardValue(record, summaryField))}
+                />
+              )}
               {cards.map((record) => {
                 if (over && record.id === drag.record.id)
                   return (
@@ -280,10 +306,16 @@ export function DatabaseBoard({
                   previous: valueFor(record),
                   source: lane,
                 };
+                const cardColor = colorFor?.(record);
                 return (
                   <Paper
                     key={record.id}
-                    className={styles.card}
+                    className={
+                      cardColor
+                        ? `${styles.card} ${choiceStyles.palette} ${board.coloredCard}`
+                        : styles.card
+                    }
+                    data-color={cardColor}
                     withBorder
                     draggable={movable && !move.isPending}
                     data-dragging={
@@ -302,17 +334,14 @@ export function DatabaseBoard({
                     }}
                     onDragEnd={() => setDrag(null)}
                   >
-                    <CardCover record={record} />
+                    <RecordCover record={record} />
                     <div className={board.cardBody}>
                       <div className={board.cardTitle}>
                         {recordLink(record)}
                       </div>
                       <dl className={board.fields}>
                         {properties.map((p) => {
-                          const value =
-                            p.id === group?.id
-                              ? valueFor(record)
-                              : cellValue(record, p);
+                          const value = cardValue(record, p);
                           return (
                             value !== null && (
                               <div key={p.id}>
