@@ -45,6 +45,7 @@ import {
 
 import {
   legacyStatusPropertyId,
+  isModelProperty,
   pageTitleProperty,
   pageField,
   type RecordProperty,
@@ -126,11 +127,13 @@ export function PageDatabase({
   const query = useQuery({
     queryKey,
     queryFn: async () => {
-      const [result, { titleProperty, properties, cells, people = {} }] =
-        await Promise.all([
-          getAllSidebarPages({ pageId, blockId }),
-          getDatabaseProperties(pageId, blockId),
-        ]);
+      const [
+        result,
+        { titleProperty, properties, cells, linkedRecords, people = {} },
+      ] = await Promise.all([
+        getAllSidebarPages({ pageId, blockId }),
+        getDatabaseProperties(pageId, blockId),
+      ]);
       const records = result.pages.flatMap((page) => page.items);
       const names = { ...people };
       for (const record of records) {
@@ -140,6 +143,7 @@ export function PageDatabase({
       return {
         records,
         people: names,
+        linkedRecords,
         properties,
         titleProperty,
         values: Object.fromEntries(
@@ -158,10 +162,11 @@ export function PageDatabase({
   const properties = query.data?.properties ?? [];
   const primary = query.data?.titleProperty ?? pageTitleProperty(blockId);
   const columns = [primary, ...properties];
+  const groupable = properties.filter((p) => !isModelProperty(p.kind));
   const group =
     groupBy === "title"
       ? primary
-      : properties.find((p) => p.id === (groupBy ?? legacyStatusPropertyId));
+      : groupable.find((p) => p.id === (groupBy ?? legacyStatusPropertyId));
   const groupIsComputed = group && !!pageField(group.kind);
   function cellValue(record: IPage, property: RecordProperty): PropertyValue {
     const source = pageField(property.kind);
@@ -332,7 +337,10 @@ export function PageDatabase({
                       value={group?.id ?? "none"}
                       data={[
                         { value: "none", label: t("None") },
-                        ...columns.map((p) => ({ value: p.id, label: p.name })),
+                        ...[primary, ...groupable].map((p) => ({
+                          value: p.id,
+                          label: p.name,
+                        })),
                       ]}
                       onChange={(event) =>
                         onSettingsChange({
@@ -378,6 +386,7 @@ export function PageDatabase({
                     <Table.Th key={property.id}>
                       {editable ? (
                         <PropertyHeader
+                          properties={properties}
                           property={property}
                           pageId={pageId}
                           blockId={blockId}
@@ -394,6 +403,7 @@ export function PageDatabase({
                   {editable && (
                     <Table.Th data-add-column>
                       <PropertyHeader
+                        properties={properties}
                         showAddLabel={!properties.length}
                         pageId={pageId}
                         blockId={blockId}
@@ -480,6 +490,7 @@ export function PageDatabase({
                           property={property}
                           value={cellValue(record, property)}
                           people={query.data?.people}
+                          linkedRecords={query.data?.linkedRecords}
                           editable={editable && record.canEdit}
                           refresh={refresh}
                         />
@@ -531,6 +542,7 @@ export function PageDatabase({
           recordLink={recordLink}
           properties={properties}
           people={query.data?.people}
+          linkedRecords={query.data?.linkedRecords}
           cellValue={cellValue}
           openDraft={
             editable && group?.id !== blockId && !groupIsComputed

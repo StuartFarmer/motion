@@ -20,6 +20,7 @@ import {
   movedValue,
   type LaneValue,
 } from "./board-groups";
+import type { LinkedRecords } from "./property-model";
 import { PropertyContent } from "./database-properties";
 import styles from "./database.module.css";
 import choiceStyles from "./property-choice.module.css";
@@ -42,6 +43,7 @@ type BoardProps = {
   properties: RecordProperty[];
   cellValue: (record: IPage, property: RecordProperty) => PropertyValue;
   people?: Record<string, string>;
+  linkedRecords?: LinkedRecords;
   openDraft?: (lane: LaneValue, trigger: HTMLButtonElement) => void;
   draftLane?: LaneValue;
   formId: string;
@@ -59,6 +61,7 @@ export function DatabaseBoard({
   properties,
   cellValue,
   people = {},
+  linkedRecords,
   openDraft,
   draftLane,
   formId,
@@ -273,6 +276,7 @@ export function DatabaseBoard({
                                 property={p}
                                 value={value}
                                 people={people}
+                                linkedRecords={linkedRecords}
                               />
                             </Text>
                           )

@@ -481,3 +481,16 @@
   font-weight: 700;
   line-height: 1;
 }
+
+.relationLinks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+}
+.relationLinks a {
+  display: inline;
+  color: inherit;
+  background: var(--mantine-color-default-hover);
+  border-radius: 4px;
+  padding-inline: 5px;
+}
