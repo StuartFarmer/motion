@@ -41,6 +41,18 @@ const titles = (query: string, editor?: Editor) =>
     .map((item) => item.title);
 
 describe("slash menu", () => {
+  it("offers Page first for /page in a page editor and runs it on the slash range", () => {
+    const editor = editorWhere(true);
+    const createLinkedPage = vi.fn();
+    Object.assign(editor, { storage: { createLinkedPage } });
+    const [item] = Object.values(getSuggestionItems({ query: "page", editor })).flat();
+    expect(item.title).toBe("Page");
+    const range = { from: 1, to: 6 };
+    item.command({ editor, range });
+    expect(createLinkedPage).toHaveBeenCalledWith(range);
+    expect(titles("page", editorWhere(true))).not.toContain("Page");
+  });
+
   it("hides Tabs where tabs can't be inserted, such as inside a tab", () => {
     expect(titles("tabs", editorWhere(true))).toContain("Tabs");
     expect(titles("tabs", editorWhere(false))).not.toContain("Tabs");

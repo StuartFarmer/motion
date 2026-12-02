@@ -1,5 +1,22 @@
 import { IPage } from "@/features/page/types/page.types.ts";
 import { SpaceTreeNode } from "@/features/page/tree/types.ts";
+import { treeModel } from "../model/tree-model";
+
+export function insertCreatedPage(
+  roots: SpaceTreeNode[],
+  parentId: string | null,
+  node: SpaceTreeNode,
+  index: number,
+) {
+  if (treeModel.find(roots, node.id)) return roots;
+  const parent = parentId && treeModel.find(roots, parentId);
+  // An empty child list on an existing branch means its children still need loading.
+  if (parent && parent.hasChildren && !parent.children?.length) return roots;
+  const next = treeModel.insert(roots, parentId, node, index);
+  return parent && !parent.hasChildren
+    ? treeModel.update(next, parentId, { hasChildren: true })
+    : next;
+}
 
 export function findPageInTree(
   nodes: SpaceTreeNode[],
