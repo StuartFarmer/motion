@@ -1,6 +1,7 @@
 import { v4 as uuid, validate as isUuid } from "uuid";
 import { mergeAttributes, Node } from "@tiptap/core";
 import { ReactNodeViewRenderer } from "@tiptap/react";
+import { readDatabaseViewSettings, type DatabaseViewSettings } from "./database-view-settings";
 
 export interface SubpagesOptions {
   HTMLAttributes: Record<string, any>;
@@ -12,6 +13,7 @@ export type SubpagesSortBy = "default" | "title-asc" | "recent";
 export interface SubpagesAttributes {
   layout?: "table" | "board";
   groupBy?: string;
+  viewSettings?: DatabaseViewSettings | null;
   databaseId?: string;
   sortBy?: SubpagesSortBy;
   heading?: string;
@@ -58,6 +60,24 @@ export const Subpages = Node.create<SubpagesOptions>({
         default: null,
         parseHTML: (element) => element.getAttribute("data-group-by"),
         renderHTML: ({ groupBy }) => groupBy ? { "data-group-by": groupBy } : {},
+      },
+      viewSettings: {
+        default: null,
+        parseHTML: (element) => {
+          const json = element.getAttribute("data-view-settings");
+          if (!json) return null;
+          try {
+            return readDatabaseViewSettings(JSON.parse(json));
+          } catch {
+            return null;
+          }
+        },
+        renderHTML: ({ viewSettings }) => {
+          const views = readDatabaseViewSettings(viewSettings);
+          return Object.keys(views).length
+            ? { "data-view-settings": JSON.stringify(views) }
+            : {};
+        },
       },
       sortBy: {
         default: "default",
