@@ -204,6 +204,7 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
             page={page}
             editable={canEdit}
             belowToolbar={layout.showToolbar}
+            fullPageWidth={layout.fullWidth}
           />
 
           <MemoizedFullEditor
@@ -220,6 +221,8 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
             canComment={canComment}
             hasCover={layout.hasCover}
             showToolbar={layout.showToolbar}
+            fullPageWidth={layout.fullWidth}
+            isTablePage={layout.isTablePage}
           />
           <MemoizedHistoryModal pageId={page.id} />
         </div>

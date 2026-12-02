@@ -45,6 +45,7 @@ import {
 import PageImportModal from "@/features/page/components/page-import-modal.tsx";
 import { useTranslation } from "react-i18next";
 import { SwitchSpace } from "./switch-space";
+import { CreatePageMenu } from "./create-page-menu";
 import { ProjectNavigation } from "@/features/project/components/project-navigation";
 import ExportModal from "@/components/common/export-modal";
 import {
@@ -118,6 +119,15 @@ export function SpaceSidebar() {
 
         <div className={classes.section}>
           <div className={classes.menuItems}>
+            {!space.archivedAt && spaceAbility.can(SpaceCaslAction.Create, SpaceCaslSubject.Page) && (
+              <CreatePageMenu
+                key={space.id}
+                createPage={async (details) => {
+                  await handleCreate(null, details);
+                  if (mobileSidebarOpened) toggleMobileSidebar();
+                }}
+              />
+            )}
             <UnstyledButton
               component={Link}
               to={getSpaceUrl(spaceSlug)}
@@ -162,30 +172,6 @@ export function SpaceSidebar() {
                 <span>{t("Space settings")}</span>
               </div>
             </UnstyledButton>
-
-            {spaceAbility.can(
-              SpaceCaslAction.Manage,
-              SpaceCaslSubject.Page,
-            ) && (
-              <UnstyledButton
-                className={classes.menu}
-                onClick={() => {
-                  handleCreatePage();
-                  if (mobileSidebarOpened) {
-                    toggleMobileSidebar();
-                  }
-                }}
-              >
-                <div className={classes.menuItemInner}>
-                  <IconPlus
-                    size={18}
-                    className={classes.menuItemIcon}
-                    stroke={2}
-                  />
-                  <span>{t("New page")}</span>
-                </div>
-              </UnstyledButton>
-            )}
           </div>
         </div>
 

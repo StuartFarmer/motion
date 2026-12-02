@@ -25,9 +25,11 @@ import { buildPageUrl } from "@/features/page/page.utils.ts";
 import { getSpaceUrl } from "@/lib/config.ts";
 import { useQueryEmit } from "@/features/websocket/use-query-emit.ts";
 
+type PageDetails = Pick<IPage, "title" | "icon" | "content">;
+
 export type UseTreeMutation = {
   handleMove: (sourceId: string, op: DropOp) => Promise<void>;
-  handleCreate: (parentId: string | null) => Promise<void>;
+  handleCreate: (parentId: string | null, details?: PageDetails) => Promise<void>;
   handleRename: (id: string, name: string) => Promise<void>;
   handleDelete: (id: string) => Promise<void>;
 };
@@ -135,9 +137,8 @@ export function useTreeMutation(spaceId: string): UseTreeMutation {
   );
 
   const handleCreate = useCallback(
-    async (parentId: string | null) => {
-      const payload: { spaceId: string; parentPageId?: string } = { spaceId };
-      if (parentId) payload.parentPageId = parentId;
+    async (parentId: string | null, details?: PageDetails) => {
+      const payload = { spaceId, parentPageId: parentId ?? undefined, ...details };
 
       let createdPage: IPage;
       try {
@@ -149,7 +150,8 @@ export function useTreeMutation(spaceId: string): UseTreeMutation {
       const newNode: SpaceTreeNode = {
         id: createdPage.id,
         slugId: createdPage.slugId,
-        name: "",
+        name: createdPage.title ?? "",
+        icon: createdPage.icon,
         position: createdPage.position,
         spaceId: createdPage.spaceId,
         parentPageId: createdPage.parentPageId,

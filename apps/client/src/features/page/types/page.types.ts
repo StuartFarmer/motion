@@ -1,3 +1,4 @@
+import type { JSONContent } from "@tiptap/core";
 import { ISpace } from "@/features/space/types/space.types.ts";
 import { CoverAttribution } from "@/features/page-cover/page-cover.types.ts";
 
@@ -7,7 +8,7 @@ export interface IPage {
   id: string;
   slugId: string;
   title: string;
-  content: string;
+  content: JSONContent | string;
   icon: string;
   coverPhoto: string | null;
   coverPosition?: number | null;
