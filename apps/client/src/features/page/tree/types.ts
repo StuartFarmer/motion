@@ -1,3 +1,5 @@
+import type { DatabaseLayout } from "@docmost/editor-ext";
+
 export type SpaceTreeNode = {
   id: string;
   slugId: string;
@@ -10,5 +12,6 @@ export type SpaceTreeNode = {
   hasChildren: boolean;
   isBase?: boolean;
   canEdit?: boolean;
+  tableView?: { blockId: string; id: string; layout: DatabaseLayout };
   children: SpaceTreeNode[];
 };

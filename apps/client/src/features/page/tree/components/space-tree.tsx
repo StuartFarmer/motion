@@ -35,6 +35,7 @@ import { IPage } from "@/features/page/types/page.types.ts";
 import { extractPageSlugId } from "@/lib";
 import { DocTree, type RenderRowProps } from "./doc-tree";
 import { SpaceTreeRow } from "./space-tree-row";
+import { TableViewRow, useTableViewRows } from "./table-view-rows";
 
 interface SpaceTreeProps {
   spaceId: string;
@@ -211,11 +212,6 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
     fetchData();
   }, [isDataLoaded, currentPage?.id]);
 
-  const openIds = useMemo(
-    () => new Set(Object.keys(openTreeNodes).filter((k) => openTreeNodes[k])),
-    [openTreeNodes],
-  );
-
   const handleToggle = useCallback(
     async (id: string, isOpen: boolean) => {
       setOpenTreeNodes((prev) => ({ ...prev, [id]: isOpen }));
@@ -240,6 +236,12 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
     () => spaceRoots(data, spaceId),
     [data, spaceId],
   );
+  const table = useTableViewRows(filteredData, currentPage, spaceId);
+  const openIds = useMemo(() => {
+    const ids = new Set(Object.keys(openTreeNodes).filter((k) => openTreeNodes[k]));
+    if (table.parentId && openTreeNodes[table.parentId] === undefined) ids.add(table.parentId);
+    return ids;
+  }, [openTreeNodes, table.parentId]);
   const selectedId = useMemo(
     () => currentPage?.id ?? findPageInTree(filteredData, pageId)?.id,
     [currentPage?.id, filteredData, pageId],
@@ -249,7 +251,7 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
   // the props and tears down every row's draggable/dropTarget subscription,
   // defeating memo(DocTreeRow).
   const renderRow = useCallback(
-    (rowProps: RenderRowProps<SpaceTreeNode>) => (
+    (rowProps: RenderRowProps<SpaceTreeNode>) => rowProps.node.tableView ? <TableViewRow {...rowProps} /> : (
       <SpaceTreeRow
         {...rowProps}
         readOnly={readOnly}
@@ -277,9 +279,9 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
       )}
       {isDataLoaded && filteredData.length > 0 && (
         <DocTree<SpaceTreeNode>
-          data={filteredData}
+          data={table.roots}
           openIds={openIds}
-          selectedId={selectedId}
+          selectedId={table.selectedId && openIds.has(table.parentId) ? table.selectedId : selectedId}
           pendingSelectionId={pressedId ?? pendingPage?.id}
           renderRow={renderRow}
           onMove={handleMove}
