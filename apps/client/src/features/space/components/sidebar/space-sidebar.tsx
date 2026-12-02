@@ -122,6 +122,7 @@ export function SpaceSidebar() {
             {!space.archivedAt && spaceAbility.can(SpaceCaslAction.Create, SpaceCaslSubject.Page) && (
               <CreatePageMenu
                 key={space.id}
+                spaceId={space.id}
                 createPage={async (details) => {
                   await handleCreate(null, details);
                   if (mobileSidebarOpened) toggleMobileSidebar();

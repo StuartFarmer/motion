@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { useStore } from "jotai";
+import { treeDataAtom } from "@/features/page/tree/atoms/tree-data-atom";
+import { spaceRoots } from "@/features/page/tree/utils";
 import {
   Button,
   Group,
@@ -21,9 +24,22 @@ type CreatePage = (
   details?: ReturnType<typeof createFullPageTable>,
 ) => Promise<void>;
 
-export function CreatePageMenu({ createPage }: { createPage: CreatePage }) {
+type CreatePageMenuProps = { createPage: CreatePage; spaceId: string };
+
+export function CreatePageMenu({ createPage, spaceId }: CreatePageMenuProps) {
   const { t } = useTranslation();
-  const [tableOpened, setTableOpened] = useState(false);
+  const store = useStore();
+  const [suggestedName, setSuggestedName] = useState<string | null>(null);
+
+  function openTable() {
+    const names = new Set(
+      spaceRoots(store.get(treeDataAtom), spaceId).map((page) => page.name),
+    );
+    const prefix = t("Table") + "-";
+    let number = 1;
+    while (names.has(prefix + number)) number++;
+    setSuggestedName(prefix + number);
+  }
   return (
     <>
       <Menu position="bottom-start" width="target" shadow="sm">
@@ -41,10 +57,7 @@ export function CreatePageMenu({ createPage }: { createPage: CreatePage }) {
           </Button>
         </Menu.Target>
         <Menu.Dropdown>
-          <Menu.Item
-            leftSection={<IconTable size={16} />}
-            onClick={() => setTableOpened(true)}
-          >
+          <Menu.Item leftSection={<IconTable size={16} />} onClick={openTable}>
             {t("Table")}
           </Menu.Item>
           <Menu.Item
@@ -55,10 +68,11 @@ export function CreatePageMenu({ createPage }: { createPage: CreatePage }) {
           </Menu.Item>
         </Menu.Dropdown>
       </Menu>
-      {tableOpened && (
+      {suggestedName && (
         <CreateTableModal
           createPage={createPage}
-          close={() => setTableOpened(false)}
+          suggestedName={suggestedName}
+          close={() => setSuggestedName(null)}
         />
       )}
     </>
@@ -67,13 +81,15 @@ export function CreatePageMenu({ createPage }: { createPage: CreatePage }) {
 
 function CreateTableModal({
   createPage,
+  suggestedName,
   close,
 }: {
   createPage: CreatePage;
+  suggestedName: string;
   close: () => void;
 }) {
   const { t } = useTranslation();
-  const [name, setName] = useState("");
+  const [name, setName] = useState(suggestedName);
   const [description, setDescription] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -109,6 +125,9 @@ function CreateTableModal({
             onChange={(event) => setName(event.currentTarget.value)}
             required
             disabled={pending}
+            onFocus={(event) => {
+              if (name === suggestedName) event.currentTarget.select();
+            }}
             data-autofocus
           />
           {description !== null && (

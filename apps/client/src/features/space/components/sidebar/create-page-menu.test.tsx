@@ -1,5 +1,6 @@
 import { MantineProvider } from "@mantine/core";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -61,7 +62,10 @@ function Sidebar() {
   const { pathname } = useLocation();
   return (
     <>
-      <CreatePageMenu createPage={(details) => handleCreate(null, details)} />
+      <CreatePageMenu
+        spaceId="team-id"
+        createPage={(details) => handleCreate(null, details)}
+      />
       <output>{pathname}</output>
     </>
   );
@@ -96,6 +100,7 @@ it("creates independent tables, opens their wiki page, and uses the returned nam
   const submit = screen.getByRole("button", {
     name: "Create table",
   }) as HTMLButtonElement;
+  fireEvent.change(name, { target: { value: "  " } });
   expect(submit.disabled).toBe(true);
   fireEvent.change(name, { target: { value: "  Orders  " } });
   fireEvent.click(screen.getByRole("button", { name: "Add description" }));
@@ -138,6 +143,41 @@ it("creates independent tables, opens their wiki page, and uses the returned nam
   expect(getFullPageTable(second)?.attrs?.databaseId).not.toBe(
     table?.attrs?.databaseId,
   );
+});
+
+it("selects an available root name and creates an empty table on implicit submission", async () => {
+  const store = renderSidebar();
+  await choose("Table");
+  const name = screen.getByRole("textbox", {
+    name: /Table name/,
+  }) as HTMLInputElement;
+  await waitFor(() => expect(document.activeElement).toBe(name));
+  expect(name.value).toBe("Table-1");
+  expect([name.selectionStart, name.selectionEnd]).toEqual([
+    0,
+    name.value.length,
+  ]);
+  // jsdom does not dispatch the browser's implicit form submission on Enter.
+  if (fireEvent.keyDown(name, { key: "Enter" }))
+    act(() => name.form!.requestSubmit());
+  await screen.findByText("/s/team/p/table-1-slug1");
+  const page = create.mock.calls[0][0];
+  expect(page.title).toBe("Table-1");
+  expect(page.content.content).toHaveLength(1);
+  expect(getFullPageTable(page.content)?.attrs.layout).toBe("table");
+
+  const first = store.get(treeDataAtom)[0];
+  act(() =>
+    store.set(treeDataAtom, [
+      first,
+      { ...first, spaceId: "another-space", id: "another", name: "Table-2" },
+    ]),
+  );
+  await choose("Table");
+  expect(
+    (screen.getByRole("textbox", { name: /Table name/ }) as HTMLInputElement)
+      .value,
+  ).toBe("Table-2");
 });
 
 it("retains a failed draft, cancels cleanly, and keeps document creation available", async () => {
