@@ -11,6 +11,7 @@ export type SpaceTreeNode = {
   parentPageId: string;
   hasChildren: boolean;
   isBase?: boolean;
+  isFullPageTable?: boolean;
   canEdit?: boolean;
   tableView?: { blockId: string; id: string; layout: DatabaseLayout };
   children: SpaceTreeNode[];

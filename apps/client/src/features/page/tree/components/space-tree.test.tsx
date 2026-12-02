@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { BrowserRouter, Route, Routes, useParams } from "react-router-dom";
 import { MantineProvider } from "@mantine/core";
@@ -21,6 +22,8 @@ const pages = {
         title,
         position: String(i),
         spaceId: "team",
+        isFullPageTable: i === 0,
+        icon: i === 0 ? "📚" : "▦",
       })),
     },
   ],
@@ -103,6 +106,18 @@ function renderTree() {
 
 const row = (name: string) => screen.getByRole("treeitem", { name });
 
+it("lists full-page tables and documents once under their own headings, regardless of icon", () => {
+  renderTree();
+  const pages = within(screen.getByRole("tree", { name: "Pages" }));
+  const tables = within(screen.getByRole("tree", { name: "Tables" }));
+  expect(
+    pages.getAllByRole("treeitem").map((el) => el.getAttribute("aria-label")),
+  ).toEqual(["Second", "Third"]);
+  expect(
+    tables.getAllByRole("treeitem").map((el) => el.getAttribute("aria-label")),
+  ).toEqual(["First"]);
+});
+
 it("opens a named table view inside its page from the space tree", async () => {
   const viewId = "ab337a3d-7802-4c33-80cc-1607e50a7c43";
   current.page = {
@@ -113,7 +128,8 @@ it("opens a named table view inside its page from the space tree", async () => {
     } }] },
   };
   renderTree();
-  const link = await screen.findByRole("treeitem", { name: "Funding pipeline" });
+  const tables = within(screen.getByRole("tree", { name: "Tables" }));
+  const link = await tables.findByRole("treeitem", { name: "Funding pipeline" });
   expect(link.getAttribute("aria-level")).toBe("2");
   fireEvent.click(link);
   expect(window.location.pathname).toBe("/s/team/p/first-0");

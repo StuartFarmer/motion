@@ -3,20 +3,16 @@ import { useStore } from "jotai";
 import { treeDataAtom } from "@/features/page/tree/atoms/tree-data-atom";
 import { spaceRoots } from "@/features/page/tree/utils";
 import {
+  ActionIcon,
   Button,
   Group,
-  Menu,
   Modal,
   Stack,
   Textarea,
   TextInput,
+  Tooltip,
 } from "@mantine/core";
-import {
-  IconChevronDown,
-  IconFileText,
-  IconPlus,
-  IconTable,
-} from "@tabler/icons-react";
+import { IconPlus } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { createFullPageTable } from "@/features/page/full-page-table";
 
@@ -24,12 +20,19 @@ type CreatePage = (
   details?: ReturnType<typeof createFullPageTable>,
 ) => Promise<void>;
 
-type CreatePageMenuProps = { createPage: CreatePage; spaceId: string };
-
-export function CreatePageMenu({ createPage, spaceId }: CreatePageMenuProps) {
+export function SidebarCreateButton({
+  kind,
+  createPage,
+  spaceId,
+}: {
+  kind: "page" | "table";
+  createPage: CreatePage;
+  spaceId: string;
+}) {
   const { t } = useTranslation();
   const store = useStore();
   const [suggestedName, setSuggestedName] = useState<string | null>(null);
+  const label = kind === "table" ? t("Create table") : t("Create page");
 
   function openTable() {
     const names = new Set(
@@ -42,32 +45,21 @@ export function CreatePageMenu({ createPage, spaceId }: CreatePageMenuProps) {
   }
   return (
     <>
-      <Menu position="bottom-start" width="target" shadow="sm">
-        <Menu.Target>
-          <Button
-            variant="default"
-            fullWidth
-            justify="space-between"
-            leftSection={<IconPlus size={16} />}
-            rightSection={<IconChevronDown size={14} />}
-            size="compact-sm"
-            mb="xs"
-          >
-            {t("Create new")}
-          </Button>
-        </Menu.Target>
-        <Menu.Dropdown>
-          <Menu.Item leftSection={<IconTable size={16} />} onClick={openTable}>
-            {t("Table")}
-          </Menu.Item>
-          <Menu.Item
-            leftSection={<IconFileText size={16} />}
-            onClick={() => void createPage().catch(() => {})}
-          >
-            {t("Document")}
-          </Menu.Item>
-        </Menu.Dropdown>
-      </Menu>
+      <Tooltip label={label} withArrow position="right">
+        <ActionIcon
+          variant="default"
+          size={18}
+          aria-label={label}
+          aria-haspopup={kind === "table" ? "dialog" : undefined}
+          onClick={
+            kind === "table"
+              ? openTable
+              : () => void createPage().catch(() => {})
+          }
+        >
+          <IconPlus />
+        </ActionIcon>
+      </Tooltip>
       {suggestedName && (
         <CreateTableModal
           createPage={createPage}

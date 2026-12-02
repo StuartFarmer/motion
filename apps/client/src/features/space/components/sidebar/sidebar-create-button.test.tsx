@@ -1,4 +1,5 @@
 import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -6,20 +7,53 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { createStore, Provider } from "jotai";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getFullPageTable } from "@/features/page/full-page-table";
-import { useTreeMutation } from "@/features/page/tree/hooks/use-tree-mutation";
 import { treeDataAtom } from "@/features/page/tree/atoms/tree-data-atom";
-import { CreatePageMenu } from "./create-page-menu";
+import { SpaceSidebar } from "./space-sidebar";
 
 const create = vi.hoisted(() => vi.fn());
+const space = vi.hoisted(() => ({
+  id: "team-id",
+  slug: "team",
+  archivedAt: null as string | null,
+  membership: { permissions: [{ action: "manage", subject: "page" }] },
+}));
+const emptyRoots = { pages: [{ items: [] }] };
+vi.mock("@/main.tsx", () => ({ queryClient: {} }));
+vi.mock("@/features/space/services/space-watcher-service", () => ({
+  getSpaceWatchStatus: async () => ({ watching: false }),
+}));
+vi.mock("@/features/space/queries/space-query", () => ({
+  useGetSpaceBySlugQuery: () => ({ data: space }),
+}));
+vi.mock("./switch-space", () => ({ SwitchSpace: () => null }));
+vi.mock("@/components/common/export-modal", () => ({ default: () => null }));
+vi.mock("@/features/page/components/page-import-modal", () => ({
+  default: () => null,
+}));
+vi.mock("@/features/space/components/settings-modal", () => ({
+  default: () => null,
+}));
+vi.mock("@/features/project/components/project-navigation", () => ({
+  ProjectNavigation: () => null,
+}));
+vi.mock("@/features/page/tree/components/space-tree-node-menu", () => ({
+  NodeMenu: () => null,
+}));
+vi.mock("@/components/ui/emoji-picker", () => ({ default: () => null }));
 vi.mock("@/lib/config", () => ({
   getSpaceUrl: (slug: string) => "/s/" + slug,
+  isBetaPublicSpaces: () => false,
+  isCloud: () => false,
 }));
 vi.mock("@/features/page/queries/page-query", () => ({
+  useGetRootSidebarPagesQuery: () => ({ data: emptyRoots }),
+  usePageQuery: () => ({}),
   useCreatePageMutation: () => ({ mutateAsync: create }),
   useUpdatePageMutation: () => ({}),
   useRemovePageMutation: () => ({}),
@@ -30,6 +64,8 @@ vi.mock("react-i18next", () => ({
 }));
 
 beforeEach(() => {
+  space.membership.permissions = [{ action: "manage", subject: "page" }];
+  space.archivedAt = null;
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener() {},
@@ -48,6 +84,7 @@ beforeEach(() => {
     id: "page-" + create.mock.calls.length,
     slugId: "slug" + create.mock.calls.length,
     position: "a0",
+    isFullPageTable: !!getFullPageTable(page.content),
     parentPageId: null,
   }));
 });
@@ -58,14 +95,10 @@ afterEach(() => {
 });
 
 function Sidebar() {
-  const { handleCreate } = useTreeMutation("team-id");
   const { pathname } = useLocation();
   return (
     <>
-      <CreatePageMenu
-        spaceId="team-id"
-        createPage={(details) => handleCreate(null, details)}
-      />
+      <SpaceSidebar />
       <output>{pathname}</output>
     </>
   );
@@ -75,29 +108,36 @@ function renderSidebar() {
   const store = createStore();
   render(
     <MantineProvider env="test">
-      <Provider store={store}>
-        <MemoryRouter initialEntries={["/s/team"]}>
-          <Routes>
-            <Route path="/s/:spaceSlug/*" element={<Sidebar />} />
-          </Routes>
-        </MemoryRouter>
-      </Provider>
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { enabled: false } } })
+        }
+      >
+        <Provider store={store}>
+          <MemoryRouter initialEntries={["/s/team"]}>
+            <Routes>
+              <Route path="/s/:spaceSlug/*" element={<Sidebar />} />
+            </Routes>
+          </MemoryRouter>
+        </Provider>
+      </QueryClientProvider>
     </MantineProvider>,
   );
   return store;
 }
 
-async function choose(item: "Table" | "Document") {
-  fireEvent.click(screen.getByRole("button", { name: "Create new" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+function openTable() {
+  const tables = within(screen.getByRole("region", { name: "Tables" }));
+  fireEvent.click(tables.getByRole("button", { name: "Create table" }));
+  expect(screen.getByRole("dialog", { name: "Create table" })).toBeTruthy();
 }
 
 it("creates independent tables, opens their wiki page, and uses the returned name and icon in the tree", async () => {
   const store = renderSidebar();
-  await choose("Table");
+  openTable();
   const name = screen.getByRole("textbox", { name: /Table name/ });
   await waitFor(() => expect(document.activeElement).toBe(name));
-  const submit = screen.getByRole("button", {
+  const submit = within(screen.getByRole("dialog")).getByRole("button", {
     name: "Create table",
   }) as HTMLButtonElement;
   fireEvent.change(name, { target: { value: "  " } });
@@ -130,13 +170,18 @@ it("creates independent tables, opens their wiki page, and uses the returned nam
   expect(store.get(treeDataAtom)[0]).toMatchObject({
     name: "Orders",
     icon: payload.icon,
+    isFullPageTable: true,
   });
 
-  await choose("Table");
+  openTable();
   fireEvent.change(screen.getByRole("textbox", { name: /Table name/ }), {
     target: { value: "Contacts" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Create table" }));
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Create table",
+    }),
+  );
   await screen.findByText("/s/team/p/contacts-slug2");
   const second = create.mock.calls[1][0].content;
   expect(second.content).toHaveLength(1);
@@ -147,7 +192,7 @@ it("creates independent tables, opens their wiki page, and uses the returned nam
 
 it("selects an available root name and creates an empty table on implicit submission", async () => {
   const store = renderSidebar();
-  await choose("Table");
+  openTable();
   const name = screen.getByRole("textbox", {
     name: /Table name/,
   }) as HTMLInputElement;
@@ -173,7 +218,7 @@ it("selects an available root name and creates an empty table on implicit submis
       { ...first, spaceId: "another-space", id: "another", name: "Table-2" },
     ]),
   );
-  await choose("Table");
+  openTable();
   expect(
     (screen.getByRole("textbox", { name: /Table name/ }) as HTMLInputElement)
       .value,
@@ -182,12 +227,16 @@ it("selects an available root name and creates an empty table on implicit submis
 
 it("retains a failed draft, cancels cleanly, and keeps document creation available", async () => {
   renderSidebar();
-  await choose("Table");
+  openTable();
   fireEvent.change(screen.getByRole("textbox", { name: /Table name/ }), {
     target: { value: "Leads" },
   });
   create.mockRejectedValueOnce(new Error("offline"));
-  fireEvent.click(screen.getByRole("button", { name: "Create table" }));
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Create table",
+    }),
+  );
   await waitFor(() =>
     expect(
       (screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement)
@@ -202,7 +251,26 @@ it("retains a failed draft, cancels cleanly, and keeps document creation availab
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(create).toHaveBeenCalledTimes(1);
 
-  await choose("Document");
+  fireEvent.click(
+    within(screen.getByRole("region", { name: "Pages" })).getByRole("button", {
+      name: "Create page",
+    }),
+  );
   await screen.findByText("/s/team/p/untitled-slug2");
   expect(create.mock.calls[1][0]).toEqual({ spaceId: "team-id" });
 });
+
+it.each(["reader", "archived"])(
+  "keeps both sections visible without creation controls for a %s space",
+  (mode) => {
+    if (mode === "reader")
+      space.membership.permissions = [{ action: "read", subject: "page" }];
+    else space.archivedAt = "2026-12-01";
+    renderSidebar();
+    for (const label of ["Pages", "Tables"])
+      expect(screen.getByRole("region", { name: label })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /^Create (page|table|new)$/ }),
+    ).toBeNull();
+  },
+);

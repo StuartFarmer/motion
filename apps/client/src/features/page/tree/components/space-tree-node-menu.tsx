@@ -101,6 +101,7 @@ export function NodeMenu({ node, canEdit }: NodeMenuProps) {
         parentPageId: duplicatedPage.parentPageId,
         icon: duplicatedPage.icon,
         hasChildren: duplicatedPage.hasChildren,
+        isFullPageTable: duplicatedPage.isFullPageTable,
         canEdit: true,
         children: [],
       };

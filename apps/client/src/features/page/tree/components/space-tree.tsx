@@ -6,16 +6,17 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Text } from "@mantine/core";
+import { Group, Text } from "@mantine/core";
 import {
   fetchAllAncestorChildren,
   useGetRootSidebarPagesQuery,
   usePageQuery,
 } from "@/features/page/queries/page-query.ts";
-import classes from "@/features/page/tree/styles/tree.module.css";
+import classes from "@/features/space/components/sidebar/space-sidebar.module.css";
 import { treeDataAtom } from "@/features/page/tree/atoms/tree-data-atom.ts";
 import { openTreeNodesAtom } from "@/features/page/tree/atoms/open-tree-nodes-atom.ts";
 import { useTreeMutation } from "@/features/page/tree/hooks/use-tree-mutation.ts";
@@ -40,9 +41,16 @@ import { TableViewRow, useTableViewRows } from "./table-view-rows";
 interface SpaceTreeProps {
   spaceId: string;
   readOnly: boolean;
+  pageActions?: ReactNode;
+  tableActions?: ReactNode;
 }
 
-export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
+export default function SpaceTree({
+  spaceId,
+  readOnly,
+  pageActions,
+  tableActions,
+}: SpaceTreeProps) {
   const { t } = useTranslation();
   const location = useLocation();
   const { pageSlug } = useParams();
@@ -237,6 +245,14 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
     [data, spaceId],
   );
   const table = useTableViewRows(filteredData, currentPage, spaceId);
+  const sections = useMemo(
+    () => ({
+      pages: table.roots.filter((root) => !root.isFullPageTable),
+      tables: table.roots.filter((root) => root.isFullPageTable),
+    }),
+    [table.roots],
+  );
+  const dragContext = useMemo(() => Symbol(spaceId), [spaceId]);
   const openIds = useMemo(() => {
     const ids = new Set(Object.keys(openTreeNodes).filter((k) => openTreeNodes[k]));
     if (table.parentId && openTreeNodes[table.parentId] === undefined) ids.add(table.parentId);
@@ -271,28 +287,60 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
   );
 
   return (
-    <div className={classes.treeContainer}>
-      {isDataLoaded && filteredData.length === 0 && (
-        <Text size="xs" c="dimmed" py="xs" px="sm">
-          {t("No pages yet")}
-        </Text>
-      )}
-      {isDataLoaded && filteredData.length > 0 && (
-        <DocTree<SpaceTreeNode>
-          data={table.roots}
-          openIds={openIds}
-          selectedId={table.selectedId && openIds.has(table.parentId) ? table.selectedId : selectedId}
-          pendingSelectionId={pressedId ?? pendingPage?.id}
-          renderRow={renderRow}
-          onMove={handleMove}
-          onToggle={handleToggle}
-          readOnly={readOnly}
-          disableDrag={disableDragDrop}
-          disableDrop={disableDragDrop}
-          getDragLabel={getDragLabel}
-          aria-label={t("Pages")}
-        />
-      )}
+    <div className={classes.treeSections}>
+      {(
+        [
+          {
+            key: "pages",
+            label: t("Pages"),
+            empty: t("No pages yet"),
+            actions: pageActions,
+          },
+          {
+            key: "tables",
+            label: t("Tables"),
+            empty: t("No tables yet"),
+            actions: tableActions,
+          },
+        ] as const
+      ).map(({ key, label, empty, actions }) => (
+        <section key={key} aria-label={label} className={classes.treeSection}>
+          <Group className={classes.pagesHeader} justify="space-between">
+            <Text size="xs" fw={500} c="dimmed">
+              {label}
+            </Text>
+            <Group gap="xs">{actions}</Group>
+          </Group>
+          <div className={classes.pages}>
+            {isDataLoaded && sections[key].length === 0 && (
+              <Text size="xs" c="dimmed" py="xs" px="sm">
+                {empty}
+              </Text>
+            )}
+            {isDataLoaded && sections[key].length > 0 && (
+              <DocTree<SpaceTreeNode>
+                data={sections[key]}
+                openIds={openIds}
+                selectedId={
+                  table.selectedId && openIds.has(table.parentId)
+                    ? table.selectedId
+                    : selectedId
+                }
+                pendingSelectionId={pressedId ?? pendingPage?.id}
+                renderRow={renderRow}
+                onMove={handleMove}
+                onToggle={handleToggle}
+                readOnly={readOnly}
+                disableDrag={disableDragDrop}
+                disableDrop={disableDragDrop}
+                getDragLabel={getDragLabel}
+                uniqueContextId={dragContext}
+                aria-label={label}
+              />
+            )}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }

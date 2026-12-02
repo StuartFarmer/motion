@@ -19,6 +19,7 @@ export interface IPage {
   workspaceId: string;
   isLocked: boolean;
   isBase: boolean;
+  isFullPageTable?: boolean;
   teamDatabaseId?: string | null;
   recordStatus?: RecordStatus;
   lastUpdatedById: string | null;

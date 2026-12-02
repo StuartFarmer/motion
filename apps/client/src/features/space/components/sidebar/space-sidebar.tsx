@@ -2,7 +2,6 @@ import {
   ActionIcon,
   Group,
   Menu,
-  Text,
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
@@ -13,7 +12,6 @@ import {
   IconEyeOff,
   IconFileExport,
   IconHome,
-  IconPlus,
   IconSearch,
   IconSettings,
   IconStar,
@@ -45,7 +43,7 @@ import {
 import PageImportModal from "@/features/page/components/page-import-modal.tsx";
 import { useTranslation } from "react-i18next";
 import { SwitchSpace } from "./switch-space";
-import { CreatePageMenu } from "./create-page-menu";
+import { SidebarCreateButton } from "./sidebar-create-button";
 import { ProjectNavigation } from "@/features/project/components/project-navigation";
 import ExportModal from "@/components/common/export-modal";
 import {
@@ -84,8 +82,16 @@ export function SpaceSidebar() {
     return <></>;
   }
 
-  function handleCreatePage() {
-    handleCreate(null);
+  const canCreate =
+    !space.archivedAt &&
+    spaceAbility.can(SpaceCaslAction.Create, SpaceCaslSubject.Page);
+  const canManage = spaceAbility.can(
+    SpaceCaslAction.Manage,
+    SpaceCaslSubject.Page,
+  );
+  async function createRootPage(details?: Parameters<typeof handleCreate>[1]) {
+    await handleCreate(null, details);
+    if (mobileSidebarOpened) toggleMobileSidebar();
   }
 
   return (
@@ -119,16 +125,6 @@ export function SpaceSidebar() {
 
         <div className={classes.section}>
           <div className={classes.menuItems}>
-            {!space.archivedAt && spaceAbility.can(SpaceCaslAction.Create, SpaceCaslSubject.Page) && (
-              <CreatePageMenu
-                key={space.id}
-                spaceId={space.id}
-                createPage={async (details) => {
-                  await handleCreate(null, details);
-                  if (mobileSidebarOpened) toggleMobileSidebar();
-                }}
-              />
-            )}
             <UnstyledButton
               component={Link}
               to={getSpaceUrl(spaceSlug)}
@@ -176,50 +172,36 @@ export function SpaceSidebar() {
           </div>
         </div>
 
-        <div className={clsx(classes.section, classes.sectionPages)}>
-          <Group className={classes.pagesHeader} justify="space-between">
-            <Text size="xs" fw={500} c="dimmed">
-              {t("Pages")}
-            </Text>
-
-            <Group gap="xs">
+        <SpaceTree
+          key={space.id}
+          spaceId={space.id}
+          readOnly={!!space.archivedAt || !canManage}
+          pageActions={
+            <>
               <SpaceMenu
                 spaceId={space.id}
-                canManagePages={spaceAbility.can(
-                  SpaceCaslAction.Manage,
-                  SpaceCaslSubject.Page,
-                )}
+                canManagePages={canManage}
                 onSpaceSettings={openSettings}
               />
-
-              {spaceAbility.can(
-                SpaceCaslAction.Manage,
-                SpaceCaslSubject.Page,
-              ) && (
-                <Tooltip label={t("Create page")} withArrow position="right">
-                  <ActionIcon
-                    variant="default"
-                    size={18}
-                    onClick={handleCreatePage}
-                    aria-label={t("Create page")}
-                  >
-                    <IconPlus />
-                  </ActionIcon>
-                </Tooltip>
+              {canCreate && (
+                <SidebarCreateButton
+                  kind="page"
+                  spaceId={space.id}
+                  createPage={createRootPage}
+                />
               )}
-            </Group>
-          </Group>
-
-          <div className={classes.pages}>
-            <SpaceTree
-              spaceId={space.id}
-              readOnly={spaceAbility.cannot(
-                SpaceCaslAction.Manage,
-                SpaceCaslSubject.Page,
-              )}
-            />
-          </div>
-        </div>
+            </>
+          }
+          tableActions={
+            canCreate && (
+              <SidebarCreateButton
+                kind="table"
+                spaceId={space.id}
+                createPage={createRootPage}
+              />
+            )
+          }
+        />
       </div>
 
       <SpaceSettingsModal

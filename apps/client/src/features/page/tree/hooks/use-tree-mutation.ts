@@ -108,6 +108,7 @@ export function useTreeMutation(spaceId: string): UseTreeMutation {
         spaceId: source.spaceId,
         parentPageId: payload.parentPageId,
         hasChildren: source.hasChildren,
+        isFullPageTable: source.isFullPageTable,
       };
 
       updateCacheOnMovePage(
@@ -152,6 +153,7 @@ export function useTreeMutation(spaceId: string): UseTreeMutation {
         slugId: createdPage.slugId,
         name: createdPage.title ?? "",
         icon: createdPage.icon,
+        isFullPageTable: createdPage.isFullPageTable,
         position: createdPage.position,
         spaceId: createdPage.spaceId,
         parentPageId: createdPage.parentPageId,
