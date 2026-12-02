@@ -20,6 +20,8 @@ export type DatabaseViewOptions = {
   filter?: DatabaseFilter;
   sort?: { field: string; direction: 'asc' | 'desc' };
   groupBy?: string;
+  colorBy?: string;
+  summary?: { field: string; operation: 'sum' | 'average' };
 };
 export type DatabaseViewSettings = Partial<
   Record<DatabaseLayout, DatabaseViewOptions>
@@ -50,7 +52,17 @@ export function readDatabaseViewSettings(value: unknown): DatabaseViewSettings {
     ) {
       options.groupBy = view.groupBy;
     }
-    const { sort, filter } = view;
+    if (typeof view.colorBy === 'string' && view.colorBy)
+      options.colorBy = view.colorBy;
+    const { sort, filter, summary } = view;
+    if (
+      layout === 'board' &&
+      isObject(summary) &&
+      typeof summary.field === 'string' &&
+      (summary.operation === 'sum' || summary.operation === 'average')
+    ) {
+      options.summary = { field: summary.field, operation: summary.operation };
+    }
     if (
       isObject(sort) &&
       typeof sort.field === 'string' &&
