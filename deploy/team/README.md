@@ -20,7 +20,7 @@ Each project owns its own Docker network, PostgreSQL 18 volume, Redis volume and
    docker compose version
    ```
 
-3. In the Cloudflare DNS zone for `stu.farm`, set an **A** record named `motion` to the Droplet's public IPv4 and a **CNAME** named `motion-staging` to `motion.stu.farm`. Start both records in **DNS only** mode so Caddy can issue certificates directly. If a name already points to the office tunnel, switch that name when ready to cut over. [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https/)
+3. In Namecheap, open **Domain List → Manage** for `stu.farm`, then **Advanced DNS → Host Records**. Set an **A Record** with Host `motion` and Value equal to the Droplet's public IPv4. Set a **CNAME Record** with Host `motion-staging` and Value `motion.stu.farm`. Use **Automatic** TTL for both and save. Caddy handles HTTPS for both hostnames once they resolve to the Droplet and ports 80 and 443 are reachable. [Namecheap host records](https://www.namecheap.com/support/knowledgebase/article.aspx/434/2237/how-do-i-set-up-host-records-for-a-domain/) · [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https/)
 
    After the deployment changes reach `main`, clone the reviewed code in the root SSH session. On a dedicated Droplet with the stock Caddy site, install the two virtual hosts, reload Caddy and start the pull timers.
 
