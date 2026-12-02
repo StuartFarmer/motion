@@ -35,6 +35,7 @@ interface SpaceSettingsModalProps {
   opened: boolean;
   onClose: () => void;
   showOpenSpace?: boolean;
+  initialTab?: "general" | "members";
 }
 
 export default function SpaceSettingsModal({
@@ -42,6 +43,7 @@ export default function SpaceSettingsModal({
   opened,
   onClose,
   showOpenSpace,
+  initialTab,
 }: SpaceSettingsModalProps) {
   const { t } = useTranslation();
   const { data: space } = useSpaceQuery(spaceId);
@@ -113,7 +115,7 @@ export default function SpaceSettingsModal({
               <Tabs
                 color="dark"
                 key={String(showMembers)}
-                defaultValue={showMembers ? "members" : "general"}
+                defaultValue={showMembers ? initialTab ?? "members" : "general"}
                 keepMounted={false}
               >
                 <Tabs.List>

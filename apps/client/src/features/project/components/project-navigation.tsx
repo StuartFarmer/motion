@@ -1,23 +1,23 @@
 import { useEffect, useState } from "react";
 import {
-  ActionIcon,
   Alert,
   Box,
-  Button,
   Group,
   Menu,
   Modal,
-  NavLink,
   ScrollArea,
   Text,
+  UnstyledButton,
 } from "@mantine/core";
 import {
   IconCheck,
   IconChevronDown,
-  IconChevronRight,
   IconFolder,
+  IconFolders,
   IconLock,
+  IconLogout,
   IconPlus,
+  IconSettings,
   IconUsers,
 } from "@tabler/icons-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -26,6 +26,11 @@ import { atom, useAtom, useAtomValue } from "jotai";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
 import { useToggleSidebar } from "@/components/layouts/global/hooks/hooks/use-toggle-sidebar";
 import useUserRole from "@/hooks/use-user-role";
+import { userAtom } from "@/features/user/atoms/current-user-atom";
+import { formatMemberCount } from "@/lib";
+import useAuth from "@/features/auth/hooks/use-auth";
+import { ScopedInviteForm } from "./scoped-invite";
+import classes from "./project-navigation.module.css";
 import { getSpaceUrl } from "@/lib/config";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { CreateSpaceForm } from "@/features/space/components/create-space-form";
@@ -34,20 +39,27 @@ import { ProjectAccess } from "./project-access";
 import { CreateProjectForm } from "./create-project-form";
 import { useProjects } from "../project-query";
 
-type Dialog =
-  | { type: "create-project" | "create-space" | "project-access" }
-  | { type: "space-access"; spaceId: string };
+type Dialog = "create-project" | "create-space" | "project-access" | "invite";
 
 const activeProjectId = atom("");
 
-export function ProjectNavigation({ spaceId }: { spaceId?: string }) {
+export function ProjectNavigation({
+  spaceId,
+  memberCount,
+  onSpaceSettings,
+}: {
+  spaceId?: string;
+  memberCount?: number;
+  onSpaceSettings?: () => void;
+}) {
   const { t } = useTranslation();
   const { canCreateProjects } = useUserRole();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const projects = useProjects();
   const [lastProjectId, setLastProjectId] = useAtom(activeProjectId);
-  const [expanded, setExpanded] = useState(true);
+  const user = useAtomValue(userAtom);
+  const { logout } = useAuth();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const mobileOpened = useAtomValue(mobileSidebarAtom);
   const toggleMobile = useToggleSidebar(mobileSidebarAtom);
@@ -60,17 +72,14 @@ export function ProjectNavigation({ spaceId }: { spaceId?: string }) {
       ) ?? projects.data?.[0]);
   useEffect(() => {
     if (project?.id) setLastProjectId(project.id);
-  }, [project?.id, setLastProjectId]);
-  const accessSpace =
-    dialog?.type === "space-access"
-      ? project?.spaces.find(
-          (space) => space.id === dialog.spaceId && space.role === "admin",
-        )
-      : undefined;
+    setDialog(null);
+  }, [project?.id, spaceId, setLastProjectId]);
+  const space = project?.spaces.find((item) => item.id === spaceId);
+  const canInvite = space ? space.role === "admin" : project?.canManage;
+  const name = space?.name ?? project?.name ?? t("Projects");
 
   function viewProject(id: string) {
     setDialog(null);
-    setExpanded(true);
     navigate("/home?project=" + encodeURIComponent(id));
   }
 
@@ -83,185 +92,200 @@ export function ProjectNavigation({ spaceId }: { spaceId?: string }) {
   }
   if (projects.isPending || (!project && !canCreateProjects)) return null;
 
+  const icon = space ? (
+    <SpaceAvatar {...space} />
+  ) : (
+    project?.icon || <IconFolder size={20} aria-hidden />
+  );
   return (
-    <Box pb="xs">
-      <Menu position="bottom-start" width={260} shadow="md">
+    <Box px={6} pb={4}>
+      <Menu
+        position="bottom-start"
+        width={300}
+        shadow="md"
+        radius="md"
+        offset={4}
+      >
         <Menu.Target>
-          <Button
-            variant="subtle"
-            color="gray"
-            fullWidth
-            justify="space-between"
-            title={project?.description || undefined}
-            aria-label={t("Switch project")}
-            leftSection={project?.icon || <IconFolder size={20} />}
-            rightSection={<IconChevronDown size={16} />}
+          <UnstyledButton
+            className={classes.trigger}
+            aria-label={t(space ? "Switch space" : "Switch project")}
           >
+            {icon}
             <Text size="sm" fw={600} truncate>
-              {project?.name ?? t("Projects")}
+              {name}
             </Text>
-          </Button>
+            <IconChevronDown size={14} aria-hidden />
+          </UnstyledButton>
         </Menu.Target>
-        <Menu.Dropdown>
-          <Menu.Label>{t("Projects")}</Menu.Label>
-          <ScrollArea.Autosize mah={280}>
-            {projects.data?.map((item) => (
+        <Menu.Dropdown className={classes.dropdown}>
+          <div className={classes.identity}>
+            <span className={classes.largeIcon}>
+              {space ? <SpaceAvatar {...space} size={32} /> : icon}
+            </span>
+            <div className={classes.identityText}>
+              <Text size="sm" fw={600} truncate>
+                {name}
+              </Text>
+              {space && (
+                <Text size="xs" c="dimmed" truncate>
+                  {[
+                    project.name,
+                    memberCount != null && formatMemberCount(memberCount, t),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              )}
+              {!space && project?.description && (
+                <Text size="xs" c="dimmed" truncate>
+                  {project.description}
+                </Text>
+              )}
+            </div>
+          </div>
+          <Menu.Divider />
+          {space && onSpaceSettings && (
+            <Menu.Item
+              leftSection={<IconSettings size={17} />}
+              onClick={onSpaceSettings}
+            >
+              {t("Settings")}
+            </Menu.Item>
+          )}
+          {canInvite && (
+            <Menu.Item
+              leftSection={<IconUsers size={17} />}
+              onClick={() => setDialog("invite")}
+            >
+              {t("Invite members")}
+            </Menu.Item>
+          )}
+          {project?.canManage && (
+            <Menu.Item
+              leftSection={<IconFolders size={17} />}
+              onClick={() => setDialog("project-access")}
+            >
+              {t("Manage project access")}
+            </Menu.Item>
+          )}
+          {(canInvite || (space && onSpaceSettings) || project?.canManage) && (
+            <Menu.Divider />
+          )}
+          <Menu.Label>{user?.email || t("Spaces")}</Menu.Label>
+          <ScrollArea.Autosize mah="min(40dvh, 300px)">
+            {project?.spaces.map((item) => (
               <Menu.Item
                 key={item.id}
-                onClick={() => viewProject(item.id)}
-                leftSection={item.icon || <IconFolder size={16} />}
+                component={Link}
+                to={getSpaceUrl(item.slug)}
+                aria-current={item.id === spaceId ? "page" : undefined}
+                leftSection={<SpaceAvatar {...item} />}
                 rightSection={
-                  item.id === project?.id && <IconCheck size={14} />
+                  <Group gap={5}>
+                    {!item.inheritProjectAccess && (
+                      <IconLock size={13} aria-label={t("Restricted")} />
+                    )}
+                    {item.id === spaceId && <IconCheck size={16} aria-hidden />}
+                  </Group>
                 }
+                onClick={() => {
+                  if (mobileOpened) toggleMobile();
+                }}
               >
                 {item.name}
               </Menu.Item>
             ))}
+            {project && !project.spaces.length && (
+              <Menu.Label>{t("No spaces yet")}</Menu.Label>
+            )}
           </ScrollArea.Autosize>
           {project?.canManage && (
+            <Menu.Item
+              c="blue"
+              leftSection={<IconPlus size={17} />}
+              onClick={() => setDialog("create-space")}
+            >
+              {t("Create space")}
+            </Menu.Item>
+          )}
+          {projects.data?.length > 1 && (
             <>
               <Menu.Divider />
-              <Menu.Item
-                leftSection={<IconPlus size={16} />}
-                onClick={() => setDialog({ type: "create-space" })}
-              >
-                {t("Create space")}
-              </Menu.Item>
-              <Menu.Item
-                leftSection={<IconUsers size={16} />}
-                onClick={() => setDialog({ type: "project-access" })}
-              >
-                {t("Manage project access")}
-              </Menu.Item>
+              <Menu.Label>{t("Projects")}</Menu.Label>
+              <ScrollArea.Autosize mah="30dvh">
+                {projects.data.map((item) => (
+                  <Menu.Item
+                    key={item.id}
+                    onClick={() => viewProject(item.id)}
+                    leftSection={item.icon || <IconFolder size={16} />}
+                    rightSection={
+                      item.id === project?.id && (
+                        <IconCheck size={15} aria-hidden />
+                      )
+                    }
+                  >
+                    {item.name}
+                  </Menu.Item>
+                ))}
+              </ScrollArea.Autosize>
             </>
           )}
           {canCreateProjects && (
-            <>
-              <Menu.Divider />
-              <Menu.Item
-                leftSection={<IconFolder size={16} />}
-                onClick={() => setDialog({ type: "create-project" })}
-              >
-                {t("Create project")}
-              </Menu.Item>
-            </>
+            <Menu.Item
+              c="blue"
+              leftSection={<IconPlus size={17} />}
+              onClick={() => setDialog("create-project")}
+            >
+              {t("Create project")}
+            </Menu.Item>
           )}
+          <Menu.Divider />
+          <Menu.Item
+            c="dimmed"
+            onClick={logout}
+            leftSection={<IconLogout size={16} />}
+          >
+            {t("Log out")}
+          </Menu.Item>
         </Menu.Dropdown>
       </Menu>
-      {project && (
-        <>
-          <Group justify="space-between" gap={4} mt="xs" pr={4}>
-            <Button
-              variant="subtle"
-              size="compact-xs"
-              color="gray"
-              aria-expanded={expanded}
-              leftSection={
-                expanded ? (
-                  <IconChevronDown size={14} />
-                ) : (
-                  <IconChevronRight size={14} />
-                )
-              }
-              onClick={() => setExpanded(!expanded)}
-            >
-              {t("Spaces")}
-            </Button>
-            {project.canManage && (
-              <ActionIcon
-                size="sm"
-                variant="subtle"
-                color="gray"
-                aria-label={t("Create space")}
-                title={t("Create space")}
-                onClick={() => setDialog({ type: "create-space" })}
-              >
-                <IconPlus size={16} />
-              </ActionIcon>
-            )}
-          </Group>
-          {expanded && (
-            <ScrollArea.Autosize mah="30vh">
-              {project.spaces.length === 0 && (
-                <Text size="xs" c="dimmed" p="xs">
-                  {t("No spaces yet")}
-                </Text>
-              )}
-              {project.spaces.map((space) => (
-                <Group key={space.id} wrap="nowrap" gap={2}>
-                  <NavLink
-                    component={Link}
-                    to={getSpaceUrl(space.slug)}
-                    active={space.id === spaceId}
-                    aria-current={space.id === spaceId ? "page" : undefined}
-                    onClick={() => {
-                      if (mobileOpened) toggleMobile();
-                    }}
-                    py={4}
-                    flex={1}
-                    label={
-                      <Text size="sm" truncate>
-                        {space.name}
-                      </Text>
-                    }
-                    leftSection={<SpaceAvatar {...space} />}
-                    rightSection={
-                      !space.inheritProjectAccess && (
-                        <IconLock size={13} aria-label={t("Restricted")} />
-                      )
-                    }
-                  />
-                  {space.role === "admin" && (
-                    <ActionIcon
-                      size="sm"
-                      variant="subtle"
-                      color="gray"
-                      aria-label={t("Manage access to {{name}}", {
-                        name: space.name,
-                      })}
-                      title={t("Manage access")}
-                      onClick={() =>
-                        setDialog({ type: "space-access", spaceId: space.id })
-                      }
-                    >
-                      <IconUsers size={14} />
-                    </ActionIcon>
-                  )}
-                </Group>
-              ))}
-            </ScrollArea.Autosize>
-          )}
-        </>
-      )}
       {dialog && (
         <Modal
           opened
           onClose={() => setDialog(null)}
           centered
           title={
-            dialog.type === "create-project"
+            dialog === "create-project"
               ? t("Create project")
-              : dialog.type === "create-space"
+              : dialog === "create-space"
                 ? t("Create space")
-                : t("Manage access to {{name}}", {
-                    name: accessSpace?.name ?? project?.name,
-                  })
+                : dialog === "invite"
+                  ? t("Invite to {{name}}", { name })
+                  : t("Manage access to {{name}}", { name: project?.name })
           }
         >
-          {dialog.type === "create-project" && canCreateProjects && (
+          {dialog === "create-project" && canCreateProjects && (
             <CreateProjectForm onCreated={viewProject} />
           )}
-          {dialog.type === "create-space" && project?.canManage && (
+          {dialog === "create-space" && project?.canManage && (
             <CreateSpaceForm
               projects={[project]}
               onCreated={() => setDialog(null)}
             />
           )}
-          {dialog.type === "project-access" && project?.canManage && (
+          {dialog === "project-access" && project?.canManage && (
             <ProjectAccess project={project} />
           )}
-          {accessSpace && (
-            <ProjectAccess project={project} space={accessSpace} />
+          {dialog === "invite" && canInvite && (
+            <ScopedInviteForm
+              projectId={project.id}
+              projectName={project.name}
+              spaceId={space?.id}
+              spaceName={space?.name}
+              canInviteToProject={project.canManage}
+              onClose={() => setDialog(null)}
+            />
           )}
         </Modal>
       )}

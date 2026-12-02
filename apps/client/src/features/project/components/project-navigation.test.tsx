@@ -93,22 +93,18 @@ function show(element: ReactElement) {
 it("shows a space guest their parent project and granted space without management actions", async () => {
   post.mockResolvedValue({ data: { projects: [project] } });
   show(<ProjectNavigation spaceId={space.id} />);
-  expect(
-    (await screen.findByRole("link", { name: space.name })).getAttribute(
-      "href",
-    ),
-  ).toBe("/s/design");
-  expect(
-    screen.getByRole("button", { name: "Switch project" }).textContent,
-  ).toContain(project.name);
-  expect(
-    screen.queryByRole("button", { name: "Manage access to Design" }),
-  ).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Switch project" }));
-  await screen.findByRole("menuitem", { name: project.name });
+  const trigger = await screen.findByRole("button", { name: "Switch space" });
+  expect(trigger.textContent).toContain(space.name);
+  expect(screen.queryByRole("menu")).toBeNull();
+  fireEvent.click(trigger);
+  const selected = await screen.findByRole("menuitem", { name: space.name });
+  expect(selected.getAttribute("href")).toBe("/s/design");
+  expect(selected.getAttribute("aria-current")).toBe("page");
+  expect(screen.getByText(project.name)).toBeTruthy();
   for (const name of [
     "Create project",
     "Create space",
+    "Invite members",
     "Manage project access",
   ]) {
     expect(screen.queryByRole("menuitem", { name })).toBeNull();
@@ -116,13 +112,78 @@ it("shows a space guest their parent project and granted space without managemen
   expect(post.mock.calls.map(([url]) => url)).toEqual(["/projects/list"]);
 });
 
+it("switches to another accessible project and lists its spaces", async () => {
+  const research = {
+    ...space,
+    id: "research",
+    slug: "research",
+    name: "Research",
+  };
+  post.mockResolvedValue({
+    data: {
+      projects: [
+        project,
+        { ...project, id: "p2", name: "Studio", spaces: [research] },
+      ],
+    },
+  });
+  show(<ProjectNavigation />);
+  const trigger = await screen.findByRole("button", { name: "Switch project" });
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Studio" }));
+  await waitFor(() => expect(trigger.textContent).toContain("Studio"));
+  fireEvent.click(trigger);
+  expect(
+    (await screen.findByRole("menuitem", { name: "Research" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/s/research");
+  expect(screen.queryByRole("menuitem", { name: "Design" })).toBeNull();
+});
+
+it("opens settings for the current space and addresses invitations to that space", async () => {
+  const settings = vi.fn();
+  post.mockImplementation(async (route) =>
+    route === "/projects/list"
+      ? {
+          data: {
+            projects: [{ ...project, spaces: [{ ...space, role: "admin" }] }],
+          },
+        }
+      : { data: {} },
+  );
+  show(<ProjectNavigation spaceId={space.id} onSpaceSettings={settings} />);
+  const trigger = await screen.findByRole("button", { name: "Switch space" });
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
+  expect(settings).toHaveBeenCalledOnce();
+  fireEvent.click(trigger);
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Invite members" }),
+  );
+  await screen.findByRole("dialog", { name: "Invite to Design" });
+  const email = screen.getByRole("textbox", { name: "Email" });
+  fireEvent.change(email, { target: { value: "guest@example.com" } });
+  fireEvent.submit(email.closest("form"));
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith("/workspace/invites/scoped", {
+      email: "guest@example.com",
+      spaceId: "design",
+      projectId: undefined,
+      accessRole: "reader",
+    }),
+  );
+});
+
 it("lets appointed project admins create a private space without allowing project creation", async () => {
   post.mockResolvedValue({
     data: { projects: [{ ...project, role: "admin", canManage: true }] },
   });
   show(<ProjectNavigation />);
-  await screen.findByRole("link", { name: space.name });
-  fireEvent.click(screen.getByRole("button", { name: "Switch project" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Switch project" }),
+  );
+  await screen.findByRole("menuitem", { name: space.name });
   expect(
     await screen.findByRole("menuitem", { name: "Manage project access" }),
   ).toBeTruthy();

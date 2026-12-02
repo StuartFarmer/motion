@@ -132,6 +132,20 @@ function openTable() {
   expect(screen.getByRole("dialog", { name: "Create table" })).toBeTruthy();
 }
 
+it("limits the Pages menu to page actions", async () => {
+  renderSidebar();
+  const pages = within(screen.getByRole("region", { name: "Pages" }));
+  fireEvent.click(pages.getByRole("button", { name: "Pages menu" }));
+  const items = within(await screen.findByRole("menu")).getAllByRole(
+    "menuitem",
+  );
+  expect(items.map((item) => item.textContent)).toEqual([
+    "Templates",
+    "Import pages",
+    "Trash",
+  ]);
+});
+
 it("creates independent tables, opens their wiki page, and uses the returned name and icon in the tree", async () => {
   const store = renderSidebar();
   openTable();

@@ -8,22 +8,12 @@ import {
 import {
   IconArrowDown,
   IconDots,
-  IconEye,
-  IconEyeOff,
-  IconFileExport,
   IconHome,
   IconSearch,
   IconSettings,
-  IconStar,
-  IconStarFilled,
   IconTemplate,
   IconTrash,
 } from "@tabler/icons-react";
-import {
-  useSpaceWatchStatusQuery,
-  useWatchSpaceMutation,
-  useUnwatchSpaceMutation,
-} from "@/features/space/queries/space-watcher-query.ts";
 import classes from "./space-sidebar.module.css";
 import React from "react";
 import { useAtom } from "jotai";
@@ -45,12 +35,6 @@ import { useTranslation } from "react-i18next";
 import { SwitchSpace } from "./switch-space";
 import { SidebarCreateButton } from "./sidebar-create-button";
 import { ProjectNavigation } from "@/features/project/components/project-navigation";
-import ExportModal from "@/components/common/export-modal";
-import {
-  useFavoriteIds,
-  useAddFavoriteMutation,
-  useRemoveFavoriteMutation,
-} from "@/features/favorite/queries/favorite-query";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom.ts";
 import { useToggleSidebar } from "@/components/layouts/global/hooks/hooks/use-toggle-sidebar.ts";
 import { searchSpotlight } from "@/features/search/constants";
@@ -60,7 +44,6 @@ const TemplatePickerModal = React.lazy(
 import { useHasFeature } from "@/ee/hooks/use-feature";
 import { useUpgradeLabel } from "@/ee/hooks/use-upgrade-label";
 import { Feature } from "@/ee/features";
-import { useExportDisabled } from "@/ee/security/hooks/use-export-disabled.ts";
 import { ErrorBoundary } from "react-error-boundary";
 
 export function SpaceSidebar() {
@@ -106,21 +89,27 @@ export function SpaceSidebar() {
           }}
         >
           {space.projectId && !space.archivedAt ? (
-            <ProjectNavigation spaceId={space.id} />
-          ) : (<Group
-            gap={4}
-            wrap="nowrap"
-            justify="space-between"
-            style={{ width: "100%" }}
-          >
-            <SwitchSpace
-              spaceName={space?.name}
-              spaceSlug={space?.slug}
-              spaceIcon={space?.logo}
-              isPublished={isBetaPublicSpaces() && space?.isPublished}
-              isArchived={!!space?.archivedAt}
+            <ProjectNavigation
+              spaceId={space.id}
+              memberCount={space.memberCount}
+              onSpaceSettings={openSettings}
             />
-          </Group>)}
+          ) : (
+            <Group
+              gap={4}
+              wrap="nowrap"
+              justify="space-between"
+              style={{ width: "100%" }}
+            >
+              <SwitchSpace
+                spaceName={space?.name}
+                spaceSlug={space?.slug}
+                spaceIcon={space?.logo}
+                isPublished={isBetaPublicSpaces() && space?.isPublished}
+                isArchived={!!space?.archivedAt}
+              />
+            </Group>
+          )}
         </div>
 
         <div className={classes.section}>
@@ -159,16 +148,18 @@ export function SpaceSidebar() {
               </div>
             </UnstyledButton>
 
-            <UnstyledButton className={classes.menu} onClick={openSettings}>
-              <div className={classes.menuItemInner}>
-                <IconSettings
-                  size={18}
-                  className={classes.menuItemIcon}
-                  stroke={2}
-                />
-                <span>{t("Space settings")}</span>
-              </div>
-            </UnstyledButton>
+            {(!space.projectId || !!space.archivedAt) && (
+              <UnstyledButton className={classes.menu} onClick={openSettings}>
+                <div className={classes.menuItemInner}>
+                  <IconSettings
+                    size={18}
+                    className={classes.menuItemIcon}
+                    stroke={2}
+                  />
+                  <span>{t("Space settings")}</span>
+                </div>
+              </UnstyledButton>
+            )}
           </div>
         </div>
 
@@ -178,11 +169,9 @@ export function SpaceSidebar() {
           readOnly={!!space.archivedAt || !canManage}
           pageActions={
             <>
-              <SpaceMenu
-                spaceId={space.id}
-                canManagePages={canManage}
-                onSpaceSettings={openSettings}
-              />
+              {canManage && (
+                <PagesMenu spaceId={space.id} canCreate={canCreate} />
+              )}
               {canCreate && (
                 <SidebarCreateButton
                   kind="page"
@@ -208,106 +197,44 @@ export function SpaceSidebar() {
         opened={opened}
         onClose={closeSettings}
         spaceId={space?.slug}
+        initialTab="general"
       />
     </>
   );
 }
 
-interface SpaceMenuProps {
-  spaceId: string;
-  canManagePages: boolean;
-  onSpaceSettings: () => void;
-}
-function SpaceMenu({
+function PagesMenu({
   spaceId,
-  canManagePages,
-  onSpaceSettings,
-}: SpaceMenuProps) {
+  canCreate,
+}: {
+  spaceId: string;
+  canCreate: boolean;
+}) {
   const { t } = useTranslation();
   const { spaceSlug } = useParams();
   const [importOpened, { open: openImportModal, close: closeImportModal }] =
     useDisclosure(false);
-  const [exportOpened, { open: openExportModal, close: closeExportModal }] =
+  const [templateOpened, { open: openTemplate, close: closeTemplate }] =
     useDisclosure(false);
-  const [
-    templatePickerOpened,
-    { open: openTemplatePicker, close: closeTemplatePicker },
-  ] = useDisclosure(false);
   const hasTemplates = useHasFeature(Feature.TEMPLATES);
   const upgradeLabel = useUpgradeLabel();
-  const { exportDisabled, exportDisabledLabel } = useExportDisabled(spaceSlug);
-
-  const { data: watchStatus } = useSpaceWatchStatusQuery(spaceId);
-  const watchMutation = useWatchSpaceMutation();
-  const unwatchMutation = useUnwatchSpaceMutation();
-  const isWatching = watchStatus?.watching ?? false;
-
-  const favoriteIds = useFavoriteIds("space");
-  const addFavoriteMutation = useAddFavoriteMutation();
-  const removeFavoriteMutation = useRemoveFavoriteMutation();
-  const isFavorited = favoriteIds.has(spaceId);
-
-  const handleToggleFavorite = () => {
-    const params = { type: "space" as const, spaceId };
-    if (isFavorited) {
-      removeFavoriteMutation.mutate(params);
-    } else {
-      addFavoriteMutation.mutate(params);
-    }
-  };
-
-  const handleToggleWatch = () => {
-    if (isWatching) {
-      unwatchMutation.mutate(spaceId);
-    } else {
-      watchMutation.mutate(spaceId);
-    }
-  };
-
   return (
     <>
       <Menu width={200} shadow="md" withArrow>
         <Menu.Target>
-          <Tooltip label={t("Space menu")} withArrow position="top">
+          <Tooltip label={t("Pages menu")} withArrow>
             <ActionIcon
               variant="default"
               size={18}
-              aria-label={t("Space menu")}
+              aria-label={t("Pages menu")}
             >
               <IconDots />
             </ActionIcon>
           </Tooltip>
         </Menu.Target>
-
         <Menu.Dropdown>
-          <Menu.Item
-            onClick={handleToggleFavorite}
-            leftSection={
-              isFavorited ? (
-                <IconStarFilled
-                  size={16}
-                  color="var(--mantine-color-yellow-filled)"
-                />
-              ) : (
-                <IconStar size={16} />
-              )
-            }
-          >
-            {isFavorited ? t("Remove from favorites") : t("Add to favorites")}
-          </Menu.Item>
-
-          <Menu.Item
-            onClick={handleToggleWatch}
-            leftSection={
-              isWatching ? <IconEyeOff size={16} /> : <IconEye size={16} />
-            }
-          >
-            {isWatching ? t("Stop watching space") : t("Watch space")}
-          </Menu.Item>
-
-          {canManagePages && (
+          {canCreate && (
             <>
-              <Menu.Divider />
               <Tooltip
                 label={upgradeLabel}
                 disabled={hasTemplates}
@@ -315,88 +242,44 @@ function SpaceMenu({
                 withArrow
               >
                 <Menu.Item
-                  onClick={hasTemplates ? openTemplatePicker : undefined}
-                  leftSection={<IconTemplate size={16} />}
+                  onClick={hasTemplates ? openTemplate : undefined}
                   data-disabled={!hasTemplates || undefined}
                   aria-disabled={!hasTemplates || undefined}
+                  leftSection={<IconTemplate size={16} />}
                 >
                   {t("Templates")}
                 </Menu.Item>
               </Tooltip>
-            </>
-          )}
-
-          {canManagePages && (
-            <>
-              <Menu.Divider />
-
               <Menu.Item
                 onClick={openImportModal}
                 leftSection={<IconArrowDown size={16} />}
               >
                 {t("Import pages")}
               </Menu.Item>
-
-              <Tooltip
-                label={exportDisabledLabel}
-                disabled={!exportDisabled}
-                position="right"
-                withArrow
-              >
-                <Menu.Item
-                  onClick={exportDisabled ? undefined : openExportModal}
-                  leftSection={<IconFileExport size={16} />}
-                  data-disabled={exportDisabled || undefined}
-                  aria-disabled={exportDisabled || undefined}
-                >
-                  {t("Export space")}
-                </Menu.Item>
-              </Tooltip>
-
-              <Menu.Divider />
-
-              <Menu.Item
-                onClick={onSpaceSettings}
-                leftSection={<IconSettings size={16} />}
-              >
-                {t("Space settings")}
-              </Menu.Item>
-
-              <Menu.Item
-                component={Link}
-                to={`/s/${spaceSlug}/trash`}
-                leftSection={<IconTrash size={16} />}
-              >
-                {t("Trash")}
-              </Menu.Item>
             </>
           )}
+          <Menu.Item
+            component={Link}
+            to={`/s/${spaceSlug}/trash`}
+            leftSection={<IconTrash size={16} />}
+          >
+            {t("Trash")}
+          </Menu.Item>
         </Menu.Dropdown>
       </Menu>
-
-      {canManagePages && (
-        <>
-          <PageImportModal
-            spaceId={spaceId}
-            open={importOpened}
-            onClose={closeImportModal}
-          />
-
-          <ExportModal
-            type="space"
-            id={spaceId}
-            open={exportOpened}
-            onClose={closeExportModal}
-          />
-        </>
+      {canCreate && (
+        <PageImportModal
+          spaceId={spaceId}
+          open={importOpened}
+          onClose={closeImportModal}
+        />
       )}
-
-      {hasTemplates && templatePickerOpened && (
+      {hasTemplates && templateOpened && (
         <ErrorBoundary fallbackRender={() => null}>
           <React.Suspense fallback={null}>
             <TemplatePickerModal
-              opened={templatePickerOpened}
-              onClose={closeTemplatePicker}
+              opened
+              onClose={closeTemplate}
               initialSpaceId={spaceId}
             />
           </React.Suspense>

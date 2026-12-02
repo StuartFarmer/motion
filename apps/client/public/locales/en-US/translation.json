@@ -2494,6 +2494,8 @@
   "Remove member": "Remove member",
   "Share this invitation link with {{email}}.": "Share this invitation link with {{email}}.",
   "Switch project": "Switch project",
+  "Switch space": "Switch space",
+  "Pages menu": "Pages menu",
   "Use default access": "Use default access",
   "Current project access: {{role}}": "Current project access: {{role}}",
   "Existing higher access is preserved.": "Existing higher access is preserved.",

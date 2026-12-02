@@ -6,7 +6,8 @@ export function SpaceAvatar({
   name,
   logo,
   icon,
-}: Pick<ISpace, "name" | "logo" | "icon">) {
+  size = 20,
+}: Pick<ISpace, "name" | "logo" | "icon"> & { size?: number }) {
   return (
     <CustomAvatar
       component="span"
@@ -15,7 +16,7 @@ export function SpaceAvatar({
       type={AvatarIconType.SPACE_ICON}
       color="initials"
       variant="filled"
-      size={20}
+      size={size}
       aria-hidden
       children={icon}
     />
