@@ -21,7 +21,8 @@ export function modelTablesQuery(user: User, acl: PageAcl, pageIds?: string[]) {
     WHERE pages.workspace_id = ${user.workspaceId} AND pages.deleted_at IS NULL
       ${pageIds ? sql`AND pages.id = ANY(${pageIds}::uuid[])` : sql``}
       AND (pages.content @? '$.** ? (@.type == "subpages" && (@.attrs.layout == "table" || @.attrs.layout == "board"))'
-        OR (pages.content IS NULL AND EXISTS (SELECT 1 FROM team_database_properties p WHERE p.database_id = pages.id)))
+        OR (pages.content IS NULL AND EXISTS (SELECT 1 FROM team_database_properties p
+          WHERE p.database_id = pages.id AND p.block_id = pages.id AND p.id <> pages.id)))
       AND ${acl}
   ), nodes(page_id, node, position) AS (
     SELECT id, content, ARRAY[]::bigint[] FROM hosts
@@ -39,8 +40,7 @@ export function modelTablesQuery(user: User, acl: PageAcl, pageIds?: string[]) {
       initcap(node #>> '{attrs,layout}') AS layout, position
     FROM nodes WHERE node ->> 'type' = 'subpages' AND node #>> '{attrs,layout}' IN ('table', 'board')
     UNION ALL
-    SELECT DISTINCT h.id, p.block_id, NULL, 'Table', ARRAY[]::bigint[]
-    FROM hosts h JOIN team_database_properties p ON p.database_id = h.id WHERE h.content IS NULL
+    SELECT id, id, NULL, 'Table', ARRAY[]::bigint[] FROM hosts WHERE content IS NULL
   ), distinct_blocks AS (
     SELECT DISTINCT ON (page_id, block_id) * FROM blocks WHERE block_id IS NOT NULL
     ORDER BY page_id, block_id, position

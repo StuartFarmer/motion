@@ -160,6 +160,44 @@ const url = process.env.TEAM_DATABASE_TEST_DATABASE_URL;
           assertModelTable(db, user, target, randomUUID(), acl),
         ).rejects.toThrow();
 
+        // A pre-inline database stored its columns under the page ID.
+        const legacy = randomUUID();
+        await db
+          .insertInto('pages')
+          .values({ ...host, id: legacy, title: 'Legacy', slugId: 'legacy' })
+          .execute();
+        await db
+          .insertInto('teamDatabaseProperties')
+          .values([
+            {
+              databaseId: legacy,
+              blockId: legacy,
+              id: randomUUID(),
+              name: 'Old field',
+              kind: 'text',
+            },
+            {
+              databaseId: legacy,
+              blockId: block,
+              id: randomUUID(),
+              name: 'Orphan',
+              kind: 'text',
+            },
+          ])
+          .execute();
+        await assertModelTable(db, user, legacy, legacy, acl);
+        await expect(
+          assertModelTable(db, user, legacy, block, acl),
+        ).rejects.toThrow();
+        await db
+          .updateTable('pages')
+          .set({ content: json({ type: 'doc', content: [] }) })
+          .where('id', '=', legacy)
+          .execute();
+        await expect(
+          assertModelTable(db, user, legacy, legacy, acl),
+        ).rejects.toThrow();
+
         const [alpha, beta, hidden, wrong, trashed, blank] = Array.from(
           { length: 6 },
           randomUUID,
