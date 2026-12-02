@@ -1,0 +1,15 @@
+# Create the initial owners through the SSH tunnel in README.md.
+(motion_setup) {
+    @setup path /api/auth/setup /api/auth/setup/
+    respond @setup 403
+}
+
+motion.stu.farm {
+    import motion_setup
+    reverse_proxy 127.0.0.1:3000
+}
+
+motion-staging.stu.farm {
+    import motion_setup
+    reverse_proxy 127.0.0.1:3001
+}

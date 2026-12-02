@@ -162,6 +162,7 @@ export default function AllSpacesList({
                         <CustomAvatar
                           name={space.name}
                           avatarUrl={space.logo}
+                          children={space.icon}
                           type={AvatarIconType.SPACE_ICON}
                           color="initials"
                           variant="filled"

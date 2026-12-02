@@ -1,0 +1,10 @@
+[Unit]
+Description=Deploy the tested Motion %i image
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/motion/deploy/team/apply.sh %i
+TimeoutStartSec=30min

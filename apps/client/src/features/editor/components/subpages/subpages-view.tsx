@@ -1,7 +1,7 @@
 import { NodeViewProps, NodeViewWrapper, useEditorState } from "@tiptap/react";
 import { Skeleton } from "@mantine/core";
 import { IconSettings, IconTrash } from "@tabler/icons-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAtomValue } from "jotai";
@@ -21,7 +21,21 @@ import {
 import listStyles from "../common/page-list.module.css";
 import classes from "./subpages.module.css";
 
+const PageDatabaseBlock = lazy(() => import("./page-database-block"));
+
 export default function SubpagesView(props: NodeViewProps) {
+  const layout = props.node.attrs.layout;
+  if (layout === "table" || layout === "board") {
+    return (
+      <Suspense fallback={<NodeViewWrapper><Skeleton h={32} /></NodeViewWrapper>}>
+        <PageDatabaseBlock {...props} layout={layout} />
+      </Suspense>
+    );
+  }
+  return <SubpageList {...props} />;
+}
+
+function SubpageList(props: NodeViewProps) {
   const { editor, node, getPos, updateAttributes, deleteNode } = props;
   const { spaceSlug, shareId, pageSlug } = useParams();
   const { t } = useTranslation();

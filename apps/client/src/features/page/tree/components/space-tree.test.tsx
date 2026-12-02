@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { BrowserRouter, Route, Routes, useParams } from "react-router-dom";
 import { MantineProvider } from "@mantine/core";
@@ -21,15 +22,18 @@ const pages = {
         title,
         position: String(i),
         spaceId: "team",
+        isFullPageTable: i === 0,
+        icon: i === 0 ? "📚" : "▦",
       })),
     },
   ],
 };
 
+const current = vi.hoisted(() => ({ page: undefined as object | undefined }));
 vi.mock("@/main.tsx", () => ({ queryClient: {} }));
 vi.mock("@/features/page/queries/page-query", () => ({
   useGetRootSidebarPagesQuery: () => ({ data: pages }),
-  usePageQuery: () => ({}),
+  usePageQuery: () => ({ data: current.page }),
   useUpdatePageMutation: () => ({}),
 }));
 vi.mock("../hooks/use-tree-mutation", () => ({ useTreeMutation: () => ({}) }));
@@ -49,6 +53,7 @@ vi.mock("@tanstack/react-virtual", () => ({
 }));
 
 afterEach(() => {
+  current.page = undefined;
   cleanup();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
@@ -100,6 +105,37 @@ function renderTree() {
 }
 
 const row = (name: string) => screen.getByRole("treeitem", { name });
+
+it("lists full-page tables and documents once under their own headings, regardless of icon", () => {
+  renderTree();
+  const pages = within(screen.getByRole("tree", { name: "Pages" }));
+  const tables = within(screen.getByRole("tree", { name: "Tables" }));
+  expect(
+    pages.getAllByRole("treeitem").map((el) => el.getAttribute("aria-label")),
+  ).toEqual(["Second", "Third"]);
+  expect(
+    tables.getAllByRole("treeitem").map((el) => el.getAttribute("aria-label")),
+  ).toEqual(["First"]);
+});
+
+it("opens a named table view inside its page from the space tree", async () => {
+  const viewId = "ab337a3d-7802-4c33-80cc-1607e50a7c43";
+  current.page = {
+    ...pages.pages[0].items[0],
+    content: { type: "doc", content: [{ type: "subpages", attrs: {
+      databaseId: "funding", layout: "table", fullPage: true,
+      savedViews: [{ id: viewId, name: "Funding pipeline", layout: "board" }],
+    } }] },
+  };
+  renderTree();
+  const tables = within(screen.getByRole("tree", { name: "Tables" }));
+  const link = await tables.findByRole("treeitem", { name: "Funding pipeline" });
+  expect(link.getAttribute("aria-level")).toBe("2");
+  fireEvent.click(link);
+  expect(window.location.pathname).toBe("/s/team/p/first-0");
+  expect(new URLSearchParams(window.location.search).get("view.funding")).toBe(viewId);
+  expect(row("Funding pipeline").getAttribute("aria-selected")).toBe("true");
+});
 function mousePointer(link: HTMLElement, type: "pointerdown" | "pointerup") {
   // jsdom does not provide a PointerEvent constructor.
   fireEvent(

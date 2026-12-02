@@ -31,9 +31,8 @@ function buildRepo() {
     db as any,
     {} as any,
     {} as any,
-    {} as any,
   );
-  const repo = new LabelRepo(db as any, spaceMemberRepo, new PagePermissionRepo(db as any, null, null));
+  const repo = new LabelRepo(db as any, spaceMemberRepo, new PagePermissionRepo(db as any, null));
   return { repo, queries };
 }
 
@@ -106,7 +105,7 @@ describe('Pages by label block', () => {
     });
     const { sql, parameters } = queries[0];
     expect(sql).toContain('with recursive ancestors');
-    expect(sql).toContain('"space_members"');
+    expect(sql).toContain('"effective_space_members"');
     expect(sql).toContain(archivedFilter);
     expect(sql).toContain('having count');
     expect(sql).toContain('not in');

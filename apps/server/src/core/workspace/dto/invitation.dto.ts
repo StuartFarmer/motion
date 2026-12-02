@@ -5,6 +5,7 @@ import {
   IsEmail,
   IsEnum,
   IsNotEmpty,
+  IsIn,
   IsOptional,
   IsString,
   IsUUID,
@@ -41,25 +42,45 @@ export class InviteUserDto {
   message?: string;
 }
 
+export class ScopedInviteDto {
+  @IsEmail()
+  email: string;
+
+  @IsOptional()
+  @IsUUID()
+  projectId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  spaceId?: string;
+
+  @IsOptional()
+  @IsIn(['reader', 'writer'])
+  accessRole?: 'reader' | 'writer';
+}
+
 export class InvitationIdDto {
   @IsUUID()
   invitationId: string;
 }
 
-export class AcceptInviteDto extends InvitationIdDto {
+export class InvitationTokenDto extends InvitationIdDto {
+  @IsNotEmpty()
+  @IsString()
+  token: string;
+}
+
+export class AcceptInviteDto extends InvitationTokenDto {
   @MinLength(2)
   @MaxLength(60)
   @IsString()
   @NoUrls()
   name: string;
 
+  @IsOptional()
   @MinLength(8)
   @IsString()
-  password: string;
-
-  @IsNotEmpty()
-  @IsString()
-  token: string;
+  password?: string;
 }
 
 export class RevokeInviteDto extends InvitationIdDto {}

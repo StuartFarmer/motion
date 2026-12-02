@@ -144,6 +144,7 @@ export class SpaceController {
   ) {
     const ability = this.workspaceAbility.createForUser(user, workspace);
     if (
+      !createSpaceDto.projectId &&
       ability.cannot(WorkspaceCaslAction.Manage, WorkspaceCaslSubject.Space)
     ) {
       throw new ForbiddenException();

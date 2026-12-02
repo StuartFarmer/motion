@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ScrollArea, Text, Divider, Modal, UnstyledButton, Tooltip, Badge } from "@mantine/core";
+import { ScrollArea, Text, Divider, UnstyledButton, Tooltip, Badge } from "@mantine/core";
 import {
   IconHome,
   IconClock,
@@ -25,13 +25,13 @@ import {
 } from "@/features/space/queries/space-query";
 import { prefetchTemplates } from "@/ee/template/queries/template-query";
 import { getSpaceUrl } from "@/lib/config";
-import { useDisclosure } from "@mantine/hooks";
-import { WorkspaceInviteForm } from "@/features/workspace/components/members/components/workspace-invite-form";
+import WorkspaceInviteModal from "@/features/workspace/components/members/components/workspace-invite-modal";
 import { CustomAvatar } from "@/components/ui/custom-avatar";
 import { AvatarIconType } from "@/features/attachments/types/attachment.types";
 import { useHasFeature } from "@/ee/hooks/use-feature";
 import { Feature } from "@/ee/features";
 import { useUpgradeLabel } from "@/ee/hooks/use-upgrade-label";
+import { ProjectNavigation } from "@/features/project/components/project-navigation";
 
 export default function GlobalSidebar() {
   const { t } = useTranslation();
@@ -71,8 +71,6 @@ export default function GlobalSidebar() {
       const cmp = (a.space!.name ?? "").localeCompare(b.space!.name ?? "", undefined, { sensitivity: "base" });
       return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
     });
-  const [inviteOpened, { open: openInvite, close: closeInvite }] =
-    useDisclosure(false);
 
   useEffect(() => {
     setActive(location.pathname);
@@ -87,6 +85,7 @@ export default function GlobalSidebar() {
   return (
     <div className={classes.navbar}>
       <ScrollArea w="100%" style={{ flex: 1 }}>
+        <ProjectNavigation />
         <div className={classes.section}>
           {mainNavItems.map((item) =>
             item.disabled ? (
@@ -184,13 +183,12 @@ export default function GlobalSidebar() {
       </ScrollArea>
 
       <div className={classes.bottomSection}>
-        <UnstyledButton
-          className={classes.link}
-          onClick={openInvite}
-        >
-          <IconUserPlus className={classes.linkIcon} stroke={2} />
-          <span>{t("Invite People")}</span>
-        </UnstyledButton>
+        <WorkspaceInviteModal renderTrigger={(open) => (
+          <UnstyledButton className={classes.link} onClick={open}>
+            <IconUserPlus className={classes.linkIcon} stroke={2} />
+            <span>{t("Invite People")}</span>
+          </UnstyledButton>
+        )} />
         <Link
           className={classes.link}
           data-active={active.startsWith("/settings") || undefined}
@@ -203,18 +201,6 @@ export default function GlobalSidebar() {
         </Link>
       </div>
 
-      <Modal
-        size="550"
-        opened={inviteOpened}
-        onClose={closeInvite}
-        title={t("Invite new members")}
-        centered
-      >
-        <Divider size="xs" mb="xs" />
-        <ScrollArea h="80%">
-          <WorkspaceInviteForm onClose={closeInvite} />
-        </ScrollArea>
-      </Modal>
     </div>
   );
 }

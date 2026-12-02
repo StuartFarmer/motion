@@ -1,11 +1,14 @@
+import type { JSONContent } from "@tiptap/core";
 import { ISpace } from "@/features/space/types/space.types.ts";
 import { CoverAttribution } from "@/features/page-cover/page-cover.types.ts";
+
+export type RecordStatus = "todo" | "in-progress" | "done";
 
 export interface IPage {
   id: string;
   slugId: string;
   title: string;
-  content: string;
+  content: JSONContent | string;
   icon: string;
   coverPhoto: string | null;
   coverPosition?: number | null;
@@ -16,6 +19,9 @@ export interface IPage {
   workspaceId: string;
   isLocked: boolean;
   isBase: boolean;
+  isFullPageTable?: boolean;
+  teamDatabaseId?: string | null;
+  recordStatus?: RecordStatus;
   lastUpdatedById: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -76,6 +82,7 @@ export interface ICopyPageToSpace {
 }
 
 export interface SidebarPagesParams {
+  blockId?: string;
   spaceId?: string;
   pageId?: string;
   cursor?: string;
@@ -83,6 +90,7 @@ export interface SidebarPagesParams {
 }
 
 export interface IPageInput {
+  recordStatus?: RecordStatus;
   pageId: string;
   title: string;
   parentPageId: string;

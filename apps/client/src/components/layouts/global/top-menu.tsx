@@ -45,7 +45,7 @@ export default function TopMenu() {
 
   const hasPersonalSpaces = useHasFeature(Feature.PERSONAL_SPACES);
   const settingEnabled = workspace?.settings?.spaces?.allowPersonal === true;
-  const { data: personalSpace } = usePersonalSpaceQuery(hasPersonalSpaces);
+  const { data: personalSpace } = usePersonalSpaceQuery(hasPersonalSpaces && !user?.isSpaceGuest);
   const [
     createOpened,
     { open: openCreate, close: closeCreate },
@@ -76,6 +76,7 @@ export default function TopMenu() {
         </UnstyledButton>
       </Menu.Target>
       <Menu.Dropdown>
+        {!user.isSpaceGuest && <>
         <Menu.Label>{t("Workspace")}</Menu.Label>
 
         <Menu.Item
@@ -95,6 +96,7 @@ export default function TopMenu() {
         </Menu.Item>
 
         <Menu.Divider />
+        </>}
 
         <Menu.Label>{t("Account")}</Menu.Label>
         <Menu.Item component={Link} to={getUserProfileUrl(user.id)}>
@@ -140,7 +142,7 @@ export default function TopMenu() {
             {t("Personal space")}
           </Menu.Item>
         ) : (
-          hasPersonalSpaces &&
+          !user.isSpaceGuest && hasPersonalSpaces &&
           settingEnabled && (
             <Menu.Item
               onClick={openCreate}

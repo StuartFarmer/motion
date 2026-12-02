@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PageService } from './services/page.service';
+import { TeamDatabaseController } from './team-database.controller';
 import { PageController } from './page.controller';
 import { PageHistoryService } from './services/page-history.service';
 import { TrashCleanupService } from './services/trash-cleanup.service';
@@ -14,7 +15,7 @@ import { UnsplashModule } from '../../integrations/unsplash/unsplash.module';
 import { PageVerificationInvalidationModule } from './verification/page-verification-invalidation.module';
 
 @Module({
-  controllers: [PageController],
+  controllers: [PageController, TeamDatabaseController],
   providers: [
     PageService,
     PageHistoryService,

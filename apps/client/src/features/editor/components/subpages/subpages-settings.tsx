@@ -7,7 +7,9 @@ import {
   PageListSettingsModal,
 } from "../common/page-list-settings";
 
-type SubpagesSettingsValues = Required<SubpagesAttributes>;
+type SubpagesSettingsValues = Required<
+  Pick<SubpagesAttributes, "sortBy" | "heading" | "hideHeading">
+>;
 
 export function SubpagesSettings({
   initial,

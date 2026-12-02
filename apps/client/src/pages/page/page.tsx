@@ -1,7 +1,8 @@
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { usePageQuery } from "@/features/page/queries/page-query";
 import { FullEditor } from "@/features/editor/full-editor";
 import { PagesByLabelContext } from "@/features/editor/components/pages-by-label/pages-by-label-context";
+import { TableSettings } from "@/features/page/components/table-settings";
 import { TitleEditor } from "@/features/editor/title-editor";
 import HistoryModal from "@/features/page-history/components/history-modal";
 import PageHeader from "@/features/page/components/header/page-header.tsx";
@@ -66,6 +67,7 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
   const { t } = useTranslation();
   const { spaceSlug } = useParams();
   const pageId = extractPageSlugId(pageSlug);
+  const [params] = useSearchParams();
   const {
     data: page,
     isPending,
@@ -198,12 +200,16 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
           />
 
           <MemoizedPageHeader readOnly={!canEdit} />
+          {canEdit && layout.isTablePage && params.get("tableSettings") === "1" && (
+            <TableSettings key={page.id} page={page} />
+          )}
 
           <PageCover
             key={`cover-${page.id}`}
             page={page}
             editable={canEdit}
             belowToolbar={layout.showToolbar}
+            fullPageWidth={layout.fullWidth}
           />
 
           <MemoizedFullEditor
@@ -220,6 +226,8 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
             canComment={canComment}
             hasCover={layout.hasCover}
             showToolbar={layout.showToolbar}
+            fullPageWidth={layout.fullWidth}
+            isTablePage={layout.isTablePage}
           />
           <MemoizedHistoryModal pageId={page.id} />
         </div>

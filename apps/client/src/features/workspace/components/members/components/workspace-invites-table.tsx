@@ -17,7 +17,7 @@ export default function WorkspaceInvitesTable() {
     cursor,
     limit: 100,
   });
-  const { isAdmin } = useUserRole();
+  const { isAdmin, isOwner } = useUserRole();
 
   return (
     <>
@@ -52,7 +52,21 @@ export default function WorkspaceInvitesTable() {
                   </Group>
                 </Table.Td>
 
-                <Table.Td>{t(getUserRoleLabel(invitation.role))}</Table.Td>
+                <Table.Td>
+                  {invitation.accessRole
+                    ? [
+                        invitation.spaceId && t("Space"),
+                        invitation.projectId && t("Project"),
+                        t(
+                          invitation.accessRole === "reader"
+                            ? "Read only"
+                            : "Can edit",
+                        ),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : t(getUserRoleLabel(invitation.role))}
+                </Table.Td>
 
                 <Table.Td>
                   <Group gap="xs" wrap="nowrap">
@@ -66,7 +80,12 @@ export default function WorkspaceInvitesTable() {
                 </Table.Td>
 
                 <Table.Td>
-                  {isAdmin && <InviteActionMenu invitationId={invitation.id} />}
+                  {isAdmin && (
+                    <InviteActionMenu
+                      invitationId={invitation.id}
+                      canCopyLink={!invitation.accessRole || isOwner}
+                    />
+                  )}
                 </Table.Td>
               </Table.Tr>
             ))}

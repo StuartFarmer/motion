@@ -1,0 +1,45 @@
+name: Promote Motion to production
+
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: 'Tested digest from the Team staging run (sha256:…)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: motion-production
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.repository == 'StuartFarmer/motion' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 30
+    env:
+      DIGEST: ${{ inputs.digest }}
+      STAGING: ${{ vars.MOTION_STAGING_URL || 'https://motion-staging.stu.farm' }}
+      PRODUCTION: ${{ vars.MOTION_PRODUCTION_URL || 'https://motion.stu.farm' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the selected digest is healthy on staging
+        run: bash deploy/team/check-live.sh "$STAGING" "$DIGEST" 1
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the production channel
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker buildx imagetools create --prefer-index=false --tag "$repo:production" "$repo@$DIGEST"
+      - name: Confirm production is serving the promoted digest
+        run: bash deploy/team/check-live.sh "$PRODUCTION" "$DIGEST"

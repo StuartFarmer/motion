@@ -15,6 +15,7 @@ export interface IUser {
   createdAt: Date;
   updatedAt: Date;
   role: string;
+  isSpaceGuest?: boolean;
   workspaceId: string;
   deactivatedAt: Date;
   deletedAt: Date;

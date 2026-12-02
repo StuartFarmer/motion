@@ -210,8 +210,11 @@ export class WatcherRepo {
   async getWatchedSpaceIds(userId: string, workspaceId: string) {
     const query = this.db
       .selectFrom('watchers')
+      .innerJoin('effectiveSpaceMembers as m', (join) =>
+        join.onRef('m.spaceId', '=', 'watchers.spaceId').onRef('m.userId', '=', 'watchers.userId'),
+      )
       .select(['watchers.id', 'watchers.spaceId'])
-      .where('userId', '=', userId)
+      .where('watchers.userId', '=', userId)
       .where('workspaceId', '=', workspaceId)
       .where('pageId', 'is', null)
       .where('type', '=', WatcherType.SPACE);
@@ -271,17 +274,9 @@ export class WatcherRepo {
     const db = dbOrTx(this.db, trx);
 
     const usersWithAccess = db
-      .selectFrom('spaceMembers')
+      .selectFrom('effectiveSpaceMembers')
       .select('userId')
-      .where('spaceId', '=', spaceId)
-      .where('userId', 'is not', null)
-      .union(
-        db
-          .selectFrom('spaceMembers')
-          .innerJoin('groupUsers', 'groupUsers.groupId', 'spaceMembers.groupId')
-          .select('groupUsers.userId')
-          .where('spaceMembers.spaceId', '=', spaceId),
-      );
+      .where('spaceId', '=', spaceId);
 
     await db
       .deleteFrom('watchers')
@@ -316,17 +311,9 @@ export class WatcherRepo {
     const db = dbOrTx(this.db, trx);
 
     const usersWithAccess = db
-      .selectFrom('spaceMembers')
+      .selectFrom('effectiveSpaceMembers')
       .select('userId')
-      .where('spaceId', '=', spaceId)
-      .where('userId', 'is not', null)
-      .union(
-        db
-          .selectFrom('spaceMembers')
-          .innerJoin('groupUsers', 'groupUsers.groupId', 'spaceMembers.groupId')
-          .select('groupUsers.userId')
-          .where('spaceMembers.spaceId', '=', spaceId),
-      );
+      .where('spaceId', '=', spaceId);
 
     await db
       .deleteFrom('watchers')

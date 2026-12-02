@@ -417,6 +417,7 @@ export class PageController {
 
     return this.pageRepo.findById(pageIdDto.pageId, {
       includeHasChildren: true,
+      includeTableKind: true,
     });
   }
 
@@ -589,6 +590,7 @@ export class PageController {
       pageId,
       user.id,
       spaceCanEdit,
+      dto.blockId,
     );
   }
 

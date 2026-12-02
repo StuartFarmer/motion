@@ -1,6 +1,4 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
-import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import { Cache } from 'cache-manager';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectKysely } from 'nestjs-kysely';
 import { KyselyDB, KyselyTransaction } from '@docmost/db/types/kysely.types';
 import { dbOrTx } from '@docmost/db/utils';
@@ -16,11 +14,7 @@ import { MemberInfo, UserSpaceIdsOptions, UserSpaceRole } from './types';
 import { executeWithCursorPagination } from '@docmost/db/pagination/cursor-pagination';
 import { GroupRepo } from '@docmost/db/repos/group/group.repo';
 import { SpaceRepo } from '@docmost/db/repos/space/space.repo';
-import { CacheOptions, withCache } from '../../../common/helpers/with-cache';
-import {
-  CacheKey,
-  PERMISSION_CACHE_TTL_MS,
-} from '../../../common/helpers/cache-keys';
+import { CacheOptions } from '../../../common/helpers/with-cache';
 import { SpaceListStatus } from '../../../core/space/space.constants';
 
 @Injectable()
@@ -29,7 +23,6 @@ export class SpaceMemberRepo {
     @InjectKysely() private readonly db: KyselyDB,
     private readonly groupRepo: GroupRepo,
     private readonly spaceRepo: SpaceRepo,
-    @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
   ) {}
 
   async insertSpaceMember(
@@ -220,54 +213,18 @@ export class SpaceMemberRepo {
     return result;
   }
 
-  /*
-   * we want to get a user's role in a space.
-   * they user can be a member either directly or via a group
-   * we will pass the user id and space id to return the user's roles
-   * if the user is a member of the space via multiple groups
-   * if the user has no space permission it should return an empty array,
-   * maybe we should throw an exception?
-   */
   async getUserSpaceRoles(
     userId: string,
     spaceId: string,
-    opts?: CacheOptions,
+    _opts?: CacheOptions,
   ): Promise<UserSpaceRole[]> {
-    return withCache(
-      this.cacheManager,
-      CacheKey.SPACE_ROLES(userId, spaceId),
-      PERMISSION_CACHE_TTL_MS,
-      async () => {
-        const roles = await this.db
-          .selectFrom('spaceMembers')
-          .innerJoin('spaces', 'spaces.id', 'spaceMembers.spaceId')
-          .select(['spaceMembers.userId', 'spaceMembers.role'])
-          .where('spaceMembers.userId', '=', userId)
-          .where('spaceMembers.spaceId', '=', spaceId)
-          .where('spaces.deletedAt', 'is', null)
-          .unionAll(
-            this.db
-              .selectFrom('spaceMembers')
-              .innerJoin(
-                'groupUsers',
-                'groupUsers.groupId',
-                'spaceMembers.groupId',
-              )
-              .innerJoin('spaces', 'spaces.id', 'spaceMembers.spaceId')
-              .select(['groupUsers.userId', 'spaceMembers.role'])
-              .where('groupUsers.userId', '=', userId)
-              .where('spaceMembers.spaceId', '=', spaceId)
-              .where('spaces.deletedAt', 'is', null),
-          )
-          .execute();
-
-        if (!roles || roles.length === 0) {
-          return undefined;
-        }
-        return roles;
-      },
-      opts,
-    );
+    const roles = await this.db
+      .selectFrom('effectiveSpaceMembers')
+      .select(['userId', 'role'])
+      .where('userId', '=', userId)
+      .where('spaceId', '=', spaceId)
+      .execute();
+    return roles.length ? roles : undefined;
   }
 
   async getUserIdsWithSpaceAccess(
@@ -277,25 +234,12 @@ export class SpaceMemberRepo {
     if (userIds.length === 0) return new Set();
 
     const rows = await this.db
-      .selectFrom('spaceMembers')
-      .innerJoin('spaces', 'spaces.id', 'spaceMembers.spaceId')
-      .select('spaceMembers.userId')
-      .where('spaceMembers.userId', 'in', userIds)
-      .where('spaceMembers.spaceId', '=', spaceId)
-      .where('spaces.deletedAt', 'is', null)
-      .unionAll(
-        this.db
-          .selectFrom('spaceMembers')
-          .innerJoin('groupUsers', 'groupUsers.groupId', 'spaceMembers.groupId')
-          .innerJoin('spaces', 'spaces.id', 'spaceMembers.spaceId')
-          .select('groupUsers.userId')
-          .where('groupUsers.userId', 'in', userIds)
-          .where('spaceMembers.spaceId', '=', spaceId)
-          .where('spaces.deletedAt', 'is', null),
-      )
+      .selectFrom('effectiveSpaceMembers')
+      .select('userId')
+      .where('userId', 'in', userIds)
+      .where('spaceId', '=', spaceId)
       .execute();
-
-    return new Set(rows.map((r) => r.userId));
+    return new Set(rows.map((row) => row.userId));
   }
 
   async getSpaceIdsByGroupIds(
@@ -325,22 +269,11 @@ export class SpaceMemberRepo {
     };
 
     return this.db
-      .selectFrom('spaceMembers')
-      .innerJoin('spaces', 'spaces.id', 'spaceMembers.spaceId')
+      .selectFrom('effectiveSpaceMembers')
+      .innerJoin('spaces', 'spaces.id', 'effectiveSpaceMembers.spaceId')
       .select('spaces.id')
       .where('userId', '=', userId)
-      .where('spaces.deletedAt', 'is', null)
-      .$if(excludeArchived, (qb) => qb.where(notArchived))
-      .union(
-        this.db
-          .selectFrom('spaceMembers')
-          .innerJoin('groupUsers', 'groupUsers.groupId', 'spaceMembers.groupId')
-          .innerJoin('spaces', 'spaces.id', 'spaceMembers.spaceId')
-          .select('spaces.id')
-          .where('groupUsers.userId', '=', userId)
-          .where('spaces.deletedAt', 'is', null)
-          .$if(excludeArchived, (qb) => qb.where(notArchived)),
-      );
+      .$if(excludeArchived, (qb) => qb.where(notArchived));
   }
 
   async getUserSpaceIds(
@@ -358,22 +291,10 @@ export class SpaceMemberRepo {
     if (spaceIds.length === 0) return [];
 
     return this.db
-      .selectFrom('spaceMembers')
+      .selectFrom('effectiveSpaceMembers')
       .select(['spaceId', 'role'])
       .where('userId', '=', userId)
       .where('spaceId', 'in', spaceIds)
-      .unionAll(
-        this.db
-          .selectFrom('spaceMembers')
-          .innerJoin(
-            'groupUsers',
-            'groupUsers.groupId',
-            'spaceMembers.groupId',
-          )
-          .select(['spaceMembers.spaceId', 'spaceMembers.role'])
-          .where('groupUsers.userId', '=', userId)
-          .where('spaceMembers.spaceId', 'in', spaceIds),
-      )
       .execute();
   }
 

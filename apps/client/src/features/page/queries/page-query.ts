@@ -95,8 +95,8 @@ export async function prefetchPage(pageId: string) {
 
 export function useCreatePageMutation() {
   const { t } = useTranslation();
-  return useMutation<IPage, Error, Partial<IPageInput>>({
-    mutationFn: (data) => createPage(data),
+  return useMutation({
+    mutationFn: createPage,
     onSuccess: (data) => {
       invalidateOnCreatePage(data);
     },
@@ -225,6 +225,7 @@ export function useRestorePageMutation() {
           parentPageId: restoredPage.parentPageId,
           hasChildren: restoredPage.hasChildren || false,
           isBase: restoredPage.isBase,
+          isFullPageTable: restoredPage.isFullPageTable,
           children: [],
         };
 
@@ -398,6 +399,7 @@ function getChildrenCacheKeys(
 
 export function invalidateOnCreatePage(data: Partial<IPage>) {
   const newPage: Partial<IPage> = {
+    isFullPageTable: data.isFullPageTable,
     creatorId: data.creatorId,
     hasChildren: data.hasChildren,
     icon: data.icon,
@@ -430,6 +432,11 @@ export function invalidateOnCreatePage(data: Partial<IPage>) {
       },
     );
   });
+
+  // Permission grants and older clients can announce a root without its table flag.
+  if (!data.parentPageId && data.isFullPageTable === undefined && data.spaceId) {
+    void queryClient.invalidateQueries({ queryKey: ["root-sidebar-pages", data.spaceId] });
+  }
 
   //update sidebar haschildren
   if (data.parentPageId !== null) {

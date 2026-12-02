@@ -1,0 +1,62 @@
+.tools,
+.search,
+.tool {
+  display: flex;
+  align-items: center;
+}
+.tools {
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px 6px;
+  color: var(--mantine-color-dimmed);
+}
+.search {
+  margin-inline-start: auto;
+  gap: 6px;
+  padding-inline: 8px;
+  height: 28px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 5px;
+  background: var(--mantine-color-body);
+}
+.search:focus-within {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -1px;
+}
+.search input {
+  min-width: 0;
+  width: 9rem;
+  padding: 0;
+  outline: none;
+  border: 0;
+  color: var(--mantine-color-text);
+  background: transparent;
+  font: inherit;
+  font-size: var(--mantine-font-size-xs);
+}
+.tool {
+  gap: 5px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  font-size: var(--mantine-font-size-xs);
+}
+.tool:hover,
+.tool[aria-expanded="true"] {
+  color: var(--mantine-color-text);
+  background: var(--mantine-color-default-hover);
+}
+.tool[data-active="true"] {
+  color: var(--mantine-primary-color-light-color);
+  background: var(--mantine-primary-color-light);
+}
+.panel {
+  max-height: min(60dvh, 24rem);
+  overflow: auto;
+  padding: 12px;
+}

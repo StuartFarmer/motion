@@ -12,6 +12,8 @@ import { AttachmentModule } from './attachment/attachment.module';
 import { CommentModule } from './comment/comment.module';
 import { SearchModule } from './search/search.module';
 import { SpaceModule } from './space/space.module';
+import { ProjectController } from './project/project.controller';
+import { ProjectService } from './project/project.service';
 import { GroupModule } from './group/group.module';
 import { CaslModule } from './casl/casl.module';
 import { PageAccessModule } from './page/page-access/page-access.module';
@@ -31,6 +33,8 @@ import { SessionModule } from './session/session.module';
 import { ClsMiddleware } from 'nestjs-cls';
 
 @Module({
+  controllers: [ProjectController],
+  providers: [ProjectService],
   imports: [
     UserModule,
     AuthModule,
