@@ -501,6 +501,23 @@ const url = process.env.TEAM_DATABASE_TEST_DATABASE_URL;
       const revoked = await controller.read(source, guest);
       expect(JSON.stringify(revoked)).not.toContain(publicGrant);
       expect(JSON.stringify(revoked)).not.toContain('City grant');
+
+      // Removing an inline table also retires its dependencies on other tables.
+      await db
+        .updateTable('pages')
+        .set({ content: sql`'{"type":"doc","content":[]}'::jsonb` })
+        .where('id', '=', projects)
+        .execute();
+      await expect(
+        field(source, 'Removed table', 'relation', {
+          targetPageId: programs,
+          targetBlockId: programs,
+        }),
+      ).rejects.toThrow(/not found/i);
+      await controller.remove(
+        { ...target, id: grant.id, revision: grant.revision },
+        planner,
+      );
     } finally {
       await db.destroy();
     }

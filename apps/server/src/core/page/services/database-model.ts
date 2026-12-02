@@ -5,6 +5,7 @@ import { pageTitleProperty, type PropertyKind } from '@docmost/editor-ext';
 import { sql, type RawBuilder, type SqlBool } from 'kysely';
 
 type PageAcl = RawBuilder<SqlBool>;
+export const tableBlockPath = sql`'$.** ? (@.type == "subpages" && (@.attrs.layout == "table" || @.attrs.layout == "board"))'::jsonpath`;
 
 export type ModelRecord = {
   id: string;
@@ -20,7 +21,7 @@ export function modelTablesQuery(user: User, acl: PageAcl, pageIds?: string[]) {
     JOIN effective_space_members m ON m.space_id = pages.space_id AND m.user_id = ${user.id}
     WHERE pages.workspace_id = ${user.workspaceId} AND pages.deleted_at IS NULL
       ${pageIds ? sql`AND pages.id = ANY(${pageIds}::uuid[])` : sql``}
-      AND (pages.content @? '$.** ? (@.type == "subpages" && (@.attrs.layout == "table" || @.attrs.layout == "board"))'
+      AND (pages.content @? ${tableBlockPath}
         OR (pages.content IS NULL AND EXISTS (SELECT 1 FROM team_database_properties p
           WHERE p.database_id = pages.id AND p.block_id = pages.id AND p.id <> pages.id)))
       AND ${acl}

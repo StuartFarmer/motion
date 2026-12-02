@@ -188,6 +188,7 @@ export class TeamDatabaseController {
     const { kind, settings } = definition;
     if (!isModelProperty(kind)) return;
     const acl = this.permissions.canUserAccessPageExpression(user.id);
+    await assertModelTable(trx, user, pageId, blockId, acl);
     if (kind === 'relation') {
       await assertModelTable(
         trx,

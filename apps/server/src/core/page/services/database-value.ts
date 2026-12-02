@@ -12,6 +12,7 @@ import {
 } from '@docmost/editor-ext';
 import type { KyselyTransaction } from '@docmost/db/types/kysely.types';
 import { sql } from 'kysely';
+import { tableBlockPath } from './database-model';
 
 // Dependencies can cross pages. Serialize schema edits and copies within their workspace.
 export function lockModelSchema(trx: KyselyTransaction, workspaceId: string) {
@@ -50,11 +51,16 @@ export async function modelDependents(
       AND settings->>'relationPropertyId' = ${propertyId}
     UNION
     SELECT c.kind FROM team_database_properties r
+    JOIN pages host ON host.id = r.database_id AND host.deleted_at IS NULL
     JOIN team_database_properties c ON c.database_id = r.database_id AND c.block_id = r.block_id
       AND c.settings->>'relationPropertyId' = r.id::text
     WHERE r.kind = 'relation' AND r.settings->>'targetPageId' = ${pageId}
       AND r.settings->>'targetBlockId' = ${blockId} AND c.kind IN ('lookup','rollup')
-      AND c.settings->>'targetPropertyId' = ${propertyId}`.execute(trx);
+      AND c.settings->>'targetPropertyId' = ${propertyId}
+      AND ((host.content IS NULL AND r.block_id = host.id) OR EXISTS (
+        SELECT 1 FROM jsonb_path_query(host.content, ${tableBlockPath}) AS b(node)
+        WHERE coalesce(lower(b.node #>> '{attrs,databaseId}'), host.id::text) = r.block_id::text
+      ))`.execute(trx);
   return rows.map(({ kind }) => kind);
 }
 
