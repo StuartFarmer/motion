@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { CreatePageDto, ContentFormat } from '../dto/create-page.dto';
 import { ContentOperation, UpdatePageDto } from '../dto/update-page.dto';
-import { PageRepo } from '@docmost/db/repos/page/page.repo';
+import { fullPageTableFlag, PageRepo } from '@docmost/db/repos/page/page.repo';
 import { PagePermissionRepo } from '@docmost/db/repos/page/page-permission.repo';
 import {
   InsertablePage,
@@ -518,7 +518,7 @@ export class PageService {
     userId?: string,
     spaceCanEdit?: boolean,
     blockId?: string,
-  ): Promise<CursorPaginationResult<Partial<Page> & { hasChildren: boolean }>> {
+  ): Promise<CursorPaginationResult<Partial<Page> & { hasChildren: boolean; isFullPageTable?: boolean }>> {
     let query = this.db
       .selectFrom('pages')
       .select([
@@ -537,6 +537,7 @@ export class PageService {
         'deletedAt',
       ])
       .select((eb) => this.pageRepo.withHasChildren(eb))
+      .$if(!blockId, (qb) => qb.select(fullPageTableFlag))
       .$if(!!blockId, qb => qb.select(['createdAt', 'lastUpdatedById', 'coverPosition'])
         .select(eb => [this.pageRepo.withCreator(eb), this.pageRepo.withLastUpdatedBy(eb)]))
       .where('deletedAt', 'is', null)
@@ -1158,6 +1159,7 @@ export class PageService {
     const newPageId = pageMap.get(rootPage.id).newPageId;
     const duplicatedPage = await this.pageRepo.findById(newPageId, {
       includeSpace: true,
+      includeTableKind: true,
     });
 
     const hasChildren = pages.length > 1;

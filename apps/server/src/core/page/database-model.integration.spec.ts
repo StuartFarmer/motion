@@ -11,9 +11,72 @@ import { up as addSettings } from '../../database/migrations/20261130T143000-tea
 import { TeamDatabaseController } from './team-database.controller';
 import { copyDatabaseRecords } from './services/copy-database-records';
 import { PageService } from './services/page.service';
+import { PageRepo } from '@docmost/db/repos/page/page.repo';
+import { PaginationOptions } from '@docmost/db/pagination/pagination-options';
 
 const url = process.env.TEAM_DATABASE_TEST_DATABASE_URL;
 (url ? describe : describe.skip)('linked wiki tables in PostgreSQL', () => {
+  it('distinguishes existing full-page tables in the sidebar without returning document bodies', async () => {
+    const db = new Kysely<any>({
+      dialect: new PostgresJSDialect({ postgres: postgres(url, { max: 1 }) }),
+      plugins: [new CamelCasePlugin()],
+    });
+    try {
+      await sql`CREATE TEMP TABLE pages (id uuid PRIMARY KEY, parent_page_id uuid,
+        space_id uuid, creator_id uuid, title text, slug_id text, icon text, cover_photo text,
+        position text, is_base boolean, record_status text, updated_at timestamptz,
+        deleted_at timestamptz, content jsonb)`.execute(db);
+      const spaceId = randomUUID();
+      const paragraph = { type: 'paragraph' };
+      const block = (layout: string, fullPage?: boolean) => ({
+        type: 'subpages',
+        attrs: { layout, fullPage },
+      });
+      const documents = [
+        null,
+        [block('table')],
+        [{ type: 'blockquote', content: [block('table', true)] }],
+        [paragraph, block('table', true)],
+        [block('board', true)],
+      ];
+      for (const [i, content] of documents.entries()) {
+        await db
+          .insertInto('pages')
+          .values({
+            id: randomUUID(),
+            spaceId,
+            position: String(i),
+            icon: '▦',
+            content: content
+              ? sql`${JSON.stringify({ type: 'doc', content })}::text::jsonb`
+              : null,
+          })
+          .execute();
+      }
+      const service: PageService = Object.assign(
+        Object.create(PageService.prototype),
+        {
+          db,
+          pageRepo: new PageRepo(db, null, null, null),
+        },
+      );
+      const { items } = await service.getSidebarPages(
+        spaceId,
+        new PaginationOptions(),
+      );
+      expect(items.map((page) => page.isFullPageTable)).toEqual([
+        false,
+        false,
+        false,
+        true,
+        true,
+      ]);
+      for (const page of items) expect(page).not.toHaveProperty('content');
+    } finally {
+      await db.destroy();
+    }
+  });
+
   it('resolves and copies only readable records while retaining hidden links on ordinary edits', async () => {
     const db = new Kysely<any>({
       dialect: new PostgresJSDialect({ postgres: postgres(url, { max: 1 }) }),
