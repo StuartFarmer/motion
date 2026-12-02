@@ -2,6 +2,7 @@ import { v4 as uuid, validate as isUuid } from "uuid";
 import { mergeAttributes, Node } from "@tiptap/core";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import { readDatabaseViewSettings, type DatabaseViewSettings } from "./database-view-settings";
+import { readNamedDatabaseViews, type NamedDatabaseView } from "./named-database-views";
 
 export interface SubpagesOptions {
   HTMLAttributes: Record<string, any>;
@@ -14,7 +15,9 @@ export interface SubpagesAttributes {
   layout?: "table" | "board";
   groupBy?: string;
   viewSettings?: DatabaseViewSettings | null;
+  savedViews?: NamedDatabaseView[] | null;
   databaseId?: string;
+  fullPage?: boolean;
   sortBy?: SubpagesSortBy;
   heading?: string;
   hideHeading?: boolean;
@@ -48,6 +51,12 @@ export const Subpages = Node.create<SubpagesOptions>({
         },
         renderHTML: ({ layout }) => layout ? { "data-layout": layout } : {},
       },
+      fullPage: {
+        default: false,
+        validate: "boolean",
+        parseHTML: (element) => element.getAttribute("data-full-page") === "true",
+        renderHTML: ({ fullPage }) => fullPage ? { "data-full-page": "true" } : {},
+      },
       databaseId: {
         default: null,
         parseHTML: (element) => {
@@ -77,6 +86,20 @@ export const Subpages = Node.create<SubpagesOptions>({
           return Object.keys(views).length
             ? { "data-view-settings": JSON.stringify(views) }
             : {};
+        },
+      },
+      savedViews: {
+        default: null,
+        parseHTML: (element) => {
+          try {
+            return readNamedDatabaseViews(JSON.parse(element.getAttribute("data-saved-views") ?? "null"));
+          } catch {
+            return null;
+          }
+        },
+        renderHTML: ({ savedViews }) => {
+          const views = readNamedDatabaseViews(savedViews);
+          return views.length ? { "data-saved-views": JSON.stringify(views) } : {};
         },
       },
       sortBy: {
