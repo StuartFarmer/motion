@@ -38,7 +38,7 @@ jobs:
           docker run --rm docmost-tests sh -c 'node --test apps/server/test/*.test.mjs'
           docker run --rm docmost-tests pnpm --filter client exec vitest run src/features/editor/components/subpages src/features/project src/features/workspace/components/members/components/workspace-invite-modal.test.tsx
           docker run --rm --network host -e TEAM_DATABASE_TEST_DATABASE_URL="$DATABASE_URL" -e PROJECT_TEST_DATABASE_URL="$DATABASE_URL" \
-            docmost-tests pnpm --filter server exec jest --runInBand team-database.controller.spec.ts project.service.spec.ts project-access.integration.spec.ts workspace.service.spec.ts workspace-invitation.service.spec.ts scoped-invitation.integration.spec.ts search.service.spec.ts space.service.spec.ts
+            docmost-tests pnpm --filter server exec jest --runInBand team-database.controller.spec.ts database-model page.service.duplicate-attachments.spec.ts project.service.spec.ts project-access.integration.spec.ts workspace.service.spec.ts workspace-invitation.service.spec.ts scoped-invitation.integration.spec.ts search.service.spec.ts space.service.spec.ts
           docker run --rm docmost-tests pnpm --filter server exec jest --runInBand attachment.controller.spec.ts -t 'rejects workspace template attachments for a space guest'
       - name: Exercise the deployment stack and recreate the application with existing state
         shell: bash
