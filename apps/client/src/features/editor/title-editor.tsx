@@ -10,21 +10,16 @@ import {
   pageEditorAtom,
   titleEditorAtom,
 } from "@/features/editor/atoms/editor-atoms";
-import {
-  updatePageData,
-  useUpdateTitlePageMutation,
-} from "@/features/page/queries/page-query";
+import { useUpdateTitlePageMutation } from "@/features/page/queries/page-query";
 import { useDebouncedCallback, getHotkeyHandler } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import { useAtom } from "jotai";
-import { useQueryEmit } from "@/features/websocket/use-query-emit.ts";
+import { usePublishPageTitle } from "@/features/page/hooks/use-publish-page-title";
 import { History } from "@tiptap/extension-history";
 import { buildPageUrl } from "@/features/page/page.utils.ts";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import EmojiCommand from "@/features/editor/extensions/emoji-command.ts";
-import { UpdateEvent } from "@/features/websocket/types";
-import localEmitter from "@/lib/local-emitter.ts";
 import { PageEditMode } from "@/features/user/types/user.types.ts";
 import { searchSpotlight } from "@/features/search/constants.ts";
 import { platformModifierKey } from "@/lib";
@@ -53,7 +48,7 @@ export function TitleEditor({
     useUpdateTitlePageMutation(pageId);
   const pageEditor = useAtomValue(pageEditorAtom);
   const [, setTitleEditor] = useAtom(titleEditorAtom);
-  const emit = useQueryEmit();
+  const publishTitle = usePublishPageTitle();
   const navigate = useNavigate();
   // bases have no edit mode toggle, so a verification must not lock their title
   const { editMode, isCheckingLock } = usePageEditMode(isBase ? undefined : pageId);
@@ -63,21 +58,7 @@ export function TitleEditor({
     try {
       const page = await updateTitlePageMutationAsync({ pageId, title: value });
       if (!editor.isDestroyed && page.title !== editor.getText()) return;
-      updatePageData(page);
-      const event: UpdateEvent = {
-        operation: "updateOne",
-        spaceId: page.spaceId,
-        entity: ["pages"],
-        id: page.id,
-        payload: {
-          title: page.title,
-          slugId: page.slugId,
-          parentPageId: page.parentPageId,
-          icon: page.icon,
-        },
-      };
-      localEmitter.emit("message", event);
-      emit(event);
+      publishTitle(page);
     } catch {
       notifications.show({ color: "red", message: t("Failed to save page title") });
     }

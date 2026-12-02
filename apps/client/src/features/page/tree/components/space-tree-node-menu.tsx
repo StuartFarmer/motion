@@ -15,6 +15,7 @@ import {
   IconTrash,
 } from "@tabler/icons-react";
 
+import { TableSettingsMenuItem } from "@/features/page/components/table-settings-menu-item";
 import ExportModal from "@/components/common/export-modal";
 import MovePageModal from "@/features/page/components/move-page-modal.tsx";
 import CopyPageModal from "@/features/page/components/copy-page-modal.tsx";
@@ -144,7 +145,12 @@ export function NodeMenu({ node, canEdit }: NodeMenuProps) {
             variant="subtle"
             color="gray"
             className={classes.actionIcon}
-            aria-label={t("Page menu for {{name}}", { name: getPageTitle(node.name, node.isBase, t) })}
+            aria-label={t(
+              node.isFullPageTable
+                ? "Table menu for {{name}}"
+                : "Page menu for {{name}}",
+              { name: getPageTitle(node.name, node.isBase, t) },
+            )}
             tabIndex={-1}
             onClick={(e) => {
               e.preventDefault();
@@ -159,6 +165,11 @@ export function NodeMenu({ node, canEdit }: NodeMenuProps) {
         </Menu.Target>
 
         <Menu.Dropdown>
+          {node.isFullPageTable && canEdit && (
+            <TableSettingsMenuItem
+              path={buildPageUrl(spaceSlug, node.slugId, node.name)}
+            />
+          )}
           <Menu.Item
             leftSection={<IconLink size={16} />}
             onClick={(e) => {
@@ -172,7 +183,11 @@ export function NodeMenu({ node, canEdit }: NodeMenuProps) {
 
           <Menu.Item
             leftSection={
-              isFavorited ? <IconStarFilled size={16} /> : <IconStar size={16} />
+              isFavorited ? (
+                <IconStarFilled size={16} />
+              ) : (
+                <IconStar size={16} />
+              )
             }
             onClick={(e) => {
               e.preventDefault();
@@ -187,26 +202,28 @@ export function NodeMenu({ node, canEdit }: NodeMenuProps) {
             {isFavorited ? t("Remove from favorites") : t("Add to favorites")}
           </Menu.Item>
 
-          <Tooltip
-            label={exportDisabledLabel}
-            disabled={!exportDisabled}
-            position="right"
-            withArrow
-          >
-            <Menu.Item
-              leftSection={<IconFileExport size={16} />}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                if (exportDisabled) return;
-                openExportModal();
-              }}
-              data-disabled={exportDisabled || undefined}
-              aria-disabled={exportDisabled || undefined}
+          {!node.isFullPageTable && (
+            <Tooltip
+              label={exportDisabledLabel}
+              disabled={!exportDisabled}
+              position="right"
+              withArrow
             >
-              {t("Export page")}
-            </Menu.Item>
-          </Tooltip>
+              <Menu.Item
+                leftSection={<IconFileExport size={16} />}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (exportDisabled) return;
+                  openExportModal();
+                }}
+                data-disabled={exportDisabled || undefined}
+                aria-disabled={exportDisabled || undefined}
+              >
+                {t("Export page")}
+              </Menu.Item>
+            </Tooltip>
+          )}
 
           {canEdit && (
             <>
@@ -277,12 +294,14 @@ export function NodeMenu({ node, canEdit }: NodeMenuProps) {
         open={copyPageModalOpened}
       />
 
-      <ExportModal
-        type="page"
-        id={node.id}
-        open={exportOpened}
-        onClose={closeExportModal}
-      />
+      {!node.isFullPageTable && (
+        <ExportModal
+          type="page"
+          id={node.id}
+          open={exportOpened}
+          onClose={closeExportModal}
+        />
+      )}
     </>
   );
 }
