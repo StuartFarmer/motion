@@ -165,7 +165,9 @@ it("gives new team databases independent IDs and retains an existing block's set
       content: [
         {
           type: "subpages",
-          attrs: { layout: "board", databaseId: ids[0], groupBy: ids[1] },
+          attrs: { layout: "board", databaseId: ids[0], groupBy: ids[1], fullPage: true,
+            savedViews: [{ id: ids[1], name: "Pipeline", layout: "table",
+              viewSettings: { table: { sort: {field: "title", direction: "desc"} } } }] },
         },
         { type: "subpages", attrs: { layout: "table" } },
       ],
@@ -177,8 +179,12 @@ it("gives new team databases independent IDs and retains an existing block's set
     expect(restored[0].attrs).toMatchObject({
       databaseId: ids[0],
       groupBy: ids[1],
+      fullPage: true,
+      savedViews: [{ id: ids[1], name: "Pipeline", layout: "table",
+        viewSettings: { table: { sort: {field: "title", direction: "desc"} } } }],
     });
     expect(restored[1].attrs.databaseId).toBeNull();
+    expect(restored[1].attrs.savedViews).toBeNull();
   } finally {
     editor.destroy();
   }

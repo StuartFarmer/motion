@@ -1,5 +1,6 @@
 import { v4 as uuid, validate as isUuid } from "uuid";
 import { mergeAttributes, Node } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import { readDatabaseViewSettings, type DatabaseViewSettings } from "./database-view-settings";
 import { readNamedDatabaseViews, type NamedDatabaseView } from "./named-database-views";
@@ -91,8 +92,10 @@ export const Subpages = Node.create<SubpagesOptions>({
       savedViews: {
         default: null,
         parseHTML: (element) => {
+          const value = element.getAttribute("data-saved-views");
+          if (!value) return null;
           try {
-            return readNamedDatabaseViews(JSON.parse(element.getAttribute("data-saved-views") ?? "null"));
+            return readNamedDatabaseViews(JSON.parse(value));
           } catch {
             return null;
           }
@@ -156,13 +159,17 @@ export const Subpages = Node.create<SubpagesOptions>({
     return {
       insertSubpages:
         (attributes) =>
-        ({ commands }) => {
-          return commands.insertContent({
+        ({ commands, tr }) => {
+          const block = {
             type: this.name,
             attrs: attributes?.layout
               ? { ...attributes, databaseId: attributes.databaseId ?? uuid() }
               : attributes,
-          });
+          };
+          const selection = tr.selection;
+          if (selection instanceof NodeSelection && selection.node.type.name === this.name && selection.node.attrs.layout)
+            return commands.insertContentAt(selection.to, block);
+          return commands.insertContent(block);
         },
     };
   },
