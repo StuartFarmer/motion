@@ -44,6 +44,14 @@ import {
   validateDatabaseValue,
   columnAcceptsValues,
 } from './services/database-value';
+import {
+  assertModelTable,
+  searchModelRecords,
+  visibleModelFields,
+  visibleModelTables,
+  visibleModelTargets,
+} from './services/database-model';
+import { resolveModelCells } from './services/database-model-cells';
 import { PagePermissionRepo } from '@docmost/db/repos/page/page-permission.repo';
 import {
   KyselyDB,
@@ -58,6 +66,15 @@ import { OAuthScope } from '../../common/decorators/oauth-scope.decorator';
 class DatabaseDto {
   @IsUUID() pageId: string;
   @IsOptional() @IsUUID() blockId?: string;
+}
+
+class ModelTargetDto extends DatabaseDto {
+  @IsUUID() targetPageId: string;
+  @IsUUID() targetBlockId: string;
+}
+
+class ModelRecordSearchDto extends ModelTargetDto {
+  @IsOptional() @IsString() @MaxLength(200) search?: string;
 }
 
 class PropertyDto extends DatabaseDto {
@@ -145,51 +162,120 @@ export class TeamDatabaseController {
   async read(@Body() dto: DatabaseDto, @AuthUser() user: User) {
     const parent = await this.authorize(dto.pageId, user, false);
     const blockId = dto.blockId?.toLowerCase() ?? parent.id;
-    const { rows: properties } = await sql<RecordProperty>`
-      SELECT id, name, kind, options, settings, revision FROM team_database_properties
-      WHERE database_id = ${parent.id} AND block_id = ${blockId} ORDER BY created_at, id
-    `.execute(this.db);
-    const titleProperty =
-      properties.find((p) => p.id === blockId) ?? pageTitleProperty(blockId);
-    const columns = properties.filter((p) => p.id !== blockId);
-    if (!columns.length)
-      return { titleProperty, properties: columns, cells: [] };
-    const { rows: cells } = await sql<{
-      recordId: string;
-      propertyId: string;
-      value: PropertyValue;
-    }>`
-      SELECT c.record_id, c.property_id, c.value FROM team_database_cells c
-      JOIN pages ON pages.id = c.record_id AND pages.parent_page_id = c.database_id
-      WHERE c.database_id = ${parent.id} AND c.block_id = ${blockId}
-        AND COALESCE(pages.team_database_id, pages.parent_page_id) = c.block_id AND pages.space_id = ${parent.spaceId}
-        AND pages.deleted_at IS NULL AND ${this.permissions.canUserAccessPageExpression(user.id)}
-    `.execute(this.db);
-    // Resolve only user IDs referenced by cells the viewer can read.
-    const personColumns = new Set(
-      columns.filter((p) => p.kind === 'person').map((p) => p.id),
-    );
-    const ids = [
-      ...new Set(
-        cells.flatMap((c) =>
-          personColumns.has(c.propertyId) && Array.isArray(c.value)
-            ? c.value
-            : [],
-        ),
-      ),
-    ];
-    const people = ids.length
-      ? (
-          await sql<{ id: string; name: string }>`
-      SELECT id, name FROM users WHERE workspace_id = ${parent.workspaceId}
-      AND deleted_at IS NULL AND id = ANY(${ids}::uuid[])`.execute(this.db)
-        ).rows
-      : [];
+    return this.db
+      .transaction()
+      .setIsolationLevel('repeatable read')
+      .execute(async (trx) => {
+        const { rows: properties } = await sql<RecordProperty>`
+        SELECT id, name, kind, options, settings, revision FROM team_database_properties
+        WHERE database_id = ${parent.id} AND block_id = ${blockId} ORDER BY created_at, id
+      `.execute(trx);
+        const titleProperty =
+          properties.find((p) => p.id === blockId) ??
+          pageTitleProperty(blockId);
+        const columns = properties.filter((p) => p.id !== blockId);
+        if (!columns.length)
+          return {
+            titleProperty,
+            properties: columns,
+            cells: [],
+            linkedRecords: {},
+          };
+        const acl = this.permissions.canUserAccessPageExpression(user.id);
+        const { rows } = await sql<{
+          recordId: string;
+          propertyId: string | null;
+          value: PropertyValue;
+        }>`
+        SELECT pages.id AS record_id, c.property_id, c.value FROM pages
+        LEFT JOIN team_database_cells c ON c.record_id = pages.id AND c.database_id = ${parent.id} AND c.block_id = ${blockId}
+        WHERE pages.parent_page_id = ${parent.id} AND pages.space_id = ${parent.spaceId}
+          AND pages.workspace_id = ${user.workspaceId}
+          AND COALESCE(pages.team_database_id, pages.parent_page_id) = ${blockId}
+          AND pages.deleted_at IS NULL AND ${acl}
+      `.execute(trx);
+        const {
+          properties: resolved,
+          cells,
+          linkedRecords,
+        } = await resolveModelCells(trx, user, acl, columns, rows);
+        // Resolve only user IDs referenced by cells the viewer can read.
+        const personColumns = new Set(
+          columns.filter((p) => p.kind === 'person').map((p) => p.id),
+        );
+        const ids = [
+          ...new Set(
+            cells.flatMap((c) =>
+              personColumns.has(c.propertyId) && Array.isArray(c.value)
+                ? c.value
+                : [],
+            ),
+          ),
+        ];
+        const people = ids.length
+          ? (
+              await sql<{ id: string; name: string }>`
+        SELECT id, name FROM users WHERE workspace_id = ${parent.workspaceId}
+        AND deleted_at IS NULL AND id = ANY(${ids}::uuid[])`.execute(trx)
+            ).rows
+          : [];
+        return {
+          titleProperty,
+          properties: resolved,
+          cells,
+          linkedRecords,
+          people: Object.fromEntries(people.map((p) => [p.id, p.name])),
+        };
+      });
+  }
+
+  @Post('model-tables')
+  @HttpCode(200)
+  @OAuthScope('read')
+  async modelTables(@Body() dto: DatabaseDto, @AuthUser() user: User) {
+    await this.authorize(dto.pageId, user, false);
     return {
-      titleProperty,
-      properties: columns,
-      cells,
-      people: Object.fromEntries(people.map((p) => [p.id, p.name])),
+      tables: await visibleModelTables(
+        this.db,
+        user,
+        this.permissions.canUserAccessPageExpression(user.id),
+      ),
+    };
+  }
+
+  @Post('model-fields')
+  @HttpCode(200)
+  @OAuthScope('read')
+  async modelFields(@Body() dto: ModelTargetDto, @AuthUser() user: User) {
+    await this.authorize(dto.pageId, user, false);
+    return {
+      properties: await visibleModelFields(
+        this.db,
+        user,
+        dto.targetPageId,
+        dto.targetBlockId,
+        this.permissions.canUserAccessPageExpression(user.id),
+      ),
+    };
+  }
+
+  @Post('model-records')
+  @HttpCode(200)
+  @OAuthScope('read')
+  async modelRecords(
+    @Body() dto: ModelRecordSearchDto,
+    @AuthUser() user: User,
+  ) {
+    await this.authorize(dto.pageId, user, false);
+    return {
+      records: await searchModelRecords(
+        this.db,
+        user,
+        dto.targetPageId,
+        dto.targetBlockId,
+        dto.search?.trim() ?? '',
+        this.permissions.canUserAccessPageExpression(user.id),
+      ),
     };
   }
 
