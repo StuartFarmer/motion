@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Group,
   Menu,
   Tooltip,
   UnstyledButton,
@@ -23,7 +22,7 @@ import clsx from "clsx";
 import { useDisclosure } from "@mantine/hooks";
 import SpaceSettingsModal from "@/features/space/components/settings-modal.tsx";
 import { useGetSpaceBySlugQuery } from "@/features/space/queries/space-query.ts";
-import { getSpaceUrl, isBetaPublicSpaces } from "@/lib/config.ts";
+import { getSpaceUrl } from "@/lib/config.ts";
 import SpaceTree from "@/features/page/tree/components/space-tree.tsx";
 import { useSpaceAbility } from "@/features/space/permissions/use-space-ability.ts";
 import {
@@ -32,7 +31,6 @@ import {
 } from "@/features/space/permissions/permissions.type.ts";
 import PageImportModal from "@/features/page/components/page-import-modal.tsx";
 import { useTranslation } from "react-i18next";
-import { SwitchSpace } from "./switch-space";
 import { SidebarCreateButton } from "./sidebar-create-button";
 import { ProjectNavigation } from "@/features/project/components/project-navigation";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom.ts";
@@ -88,28 +86,7 @@ export function SpaceSidebar() {
             marginBottom: 3,
           }}
         >
-          {space.projectId && !space.archivedAt ? (
-            <ProjectNavigation
-              spaceId={space.id}
-              memberCount={space.memberCount}
-              onSpaceSettings={openSettings}
-            />
-          ) : (
-            <Group
-              gap={4}
-              wrap="nowrap"
-              justify="space-between"
-              style={{ width: "100%" }}
-            >
-              <SwitchSpace
-                spaceName={space?.name}
-                spaceSlug={space?.slug}
-                spaceIcon={space?.logo}
-                isPublished={isBetaPublicSpaces() && space?.isPublished}
-                isArchived={!!space?.archivedAt}
-              />
-            </Group>
-          )}
+          <ProjectNavigation currentSpace={space} />
         </div>
 
         <div className={classes.section}>
