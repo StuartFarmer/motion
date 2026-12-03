@@ -147,7 +147,7 @@ it("shows a space guest their parent project and granted space without managemen
   expect(post.mock.calls.map(([url]) => url)).toEqual(["/projects/list"]);
 });
 
-it("clears project and space selection on Home and can open a project again", async () => {
+it("keeps the project and space switchers on the project overview and off workspace pages", async () => {
   post.mockResolvedValue({ data: { projects: [project, studio] } });
   show(
     <Routes>
@@ -158,26 +158,21 @@ it("clears project and space selection on Home and can open a project again", as
             <ProjectNavigation scope="space" />
             <Link to="/home">Home</Link>
             <Link to="/favorites">Favorites</Link>
+            <Link to="/spaces">Spaces</Link>
             <Outlet />
           </>
         }
       >
         <Route path="/projects/:projectId" element={null} />
         <Route path="/favorites" element={null} />
+        <Route path="/spaces" element={null} />
         <Route path="/home" element={null} />
       </Route>
     </Routes>,
     "/projects/p",
   );
-  expect(
-    (await screen.findByRole("button", { name: "Switch project" })).textContent,
-  ).toBe("Atlas");
-  fireEvent.click(screen.getByRole("link", { name: "Home" }));
-  expect(screen.queryByRole("button", { name: "Switch project" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Switch space" })).toBeNull();
-  fireEvent.click(screen.getByRole("link", { name: "Favorites" }));
   const trigger = await screen.findByRole("button", { name: "Switch project" });
-  expect(trigger.textContent).toBe("Projects");
+  expect(trigger.textContent).toBe("Atlas");
   fireEvent.click(trigger);
   await screen.findByRole("menuitem", { name: "Studio" });
   expect(screen.queryByRole("menuitem", { name: "Design" })).toBeNull();
@@ -191,6 +186,13 @@ it("clears project and space selection on Home and can open a project again", as
     ),
   ).toBe("/s/research");
   expect(screen.queryByRole("menuitem", { name: "Design" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Switch space" }));
+
+  for (const name of ["Favorites", "Home", "Favorites", "Spaces"]) {
+    fireEvent.click(screen.getByRole("link", { name }));
+    expect(screen.queryByRole("button", { name: "Switch project" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Switch space" })).toBeNull();
+  }
 });
 
 it("lists paginated spaces in the Home sidebar and closes it when a row is opened", async () => {
@@ -512,10 +514,17 @@ it("lets the deployment owner create and switch to the first project", async () 
   });
   show(
     <Routes>
-      <Route path="/spaces" element={<ProjectNavigation />} />
+      <Route
+        path="/s/:spaceSlug"
+        element={
+          <ProjectNavigation
+            currentSpace={{ id: "general", projectId: null }}
+          />
+        }
+      />
       <Route path="/projects/:projectId" element={<ProjectNavigation />} />
     </Routes>,
-    "/spaces",
+    "/s/general",
   );
   fireEvent.click(
     await screen.findByRole("button", { name: "Switch project" }),

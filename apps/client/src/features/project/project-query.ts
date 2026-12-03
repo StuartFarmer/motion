@@ -36,9 +36,10 @@ interface AccessMember {
   overrideRole?: SpaceOverride | null;
 }
 
-export function useProjects() {
+export function useProjects(enabled = true) {
   return useQuery({
     queryKey: ["projects"],
+    enabled,
     queryFn: async () =>
       (await api.post<{ projects: Project[] }>("/projects/list")).data.projects,
     refetchOnMount: true,

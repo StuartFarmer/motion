@@ -20,9 +20,9 @@ import {
   IconSettings,
   IconUsers,
 } from "@tabler/icons-react";
-import { Link, useMatch, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { atom, useAtom, useSetAtom } from "jotai";
+import { useSetAtom } from "jotai";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
 import useUserRole from "@/hooks/use-user-role";
 import { formatMemberCount } from "@/lib";
@@ -30,7 +30,6 @@ import useAuth from "@/features/auth/hooks/use-auth";
 import { ScopedInviteForm } from "./scoped-invite";
 import classes from "./project-navigation.module.css";
 import { getProjectUrl, getSpaceUrl } from "@/lib/config";
-import APP_ROUTE from "@/lib/app-route";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { CreateSpaceForm } from "@/features/space/components/create-space-form";
 import { SpaceAvatar } from "@/features/space/components/space-avatar";
@@ -41,8 +40,6 @@ import { useProjects } from "../project-query";
 import type { ISpace } from "@/features/space/types/space.types";
 
 type Dialog = "create-project" | "create-space" | "project-access" | "invite";
-
-const activeProjectId = atom("");
 
 export function ProjectNavigation({
   scope = "project",
@@ -56,17 +53,14 @@ export function ProjectNavigation({
   const { t } = useTranslation();
   const { canCreateProjects } = useUserRole();
   const navigate = useNavigate();
-  const isHome = !!useMatch(APP_ROUTE.HOME);
   const { projectId: routeProjectId } = useParams();
-  const projects = useProjects();
-  const [lastProjectId, setLastProjectId] = useAtom(activeProjectId);
+  const hasContext = !!currentSpace || !!routeProjectId;
+  const projects = useProjects(hasContext);
   const { logout } = useAuth();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [opened, setOpened] = useState(false);
   const setMobileOpened = useSetAtom(mobileSidebarAtom);
-  const projectId = currentSpace
-    ? currentSpace.projectId
-    : (routeProjectId ?? lastProjectId);
+  const projectId = currentSpace ? currentSpace.projectId : routeProjectId;
   const project = projects.data?.find((item) => item.id === projectId);
   const isSpaceMenu = scope === "space";
   const listWorkspaceSpaces = isSpaceMenu && !!currentSpace;
@@ -81,11 +75,9 @@ export function ProjectNavigation({
     ? project?.spaces.find((item) => item.id === currentSpace?.id)
     : undefined;
   useEffect(() => {
-    if (isHome) setLastProjectId("");
-    else if (project?.id) setLastProjectId(project.id);
     setDialog(null);
-  }, [isHome, project?.id, currentSpace?.id, setLastProjectId]);
-  if (isHome) return null;
+  }, [project?.id, currentSpace?.id]);
+  if (!hasContext) return null;
 
   const canInvite = isSpaceMenu ? space?.role === "admin" : project?.canManage;
   const openSettings = isSpaceMenu

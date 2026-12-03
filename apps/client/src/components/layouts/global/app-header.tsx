@@ -8,7 +8,7 @@ import {
 import classes from "./app-header.module.css";
 import React from "react";
 import TopMenu from "@/components/layouts/global/top-menu.tsx";
-import { Link, useLocation, useMatch, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { useDisclosure } from "@mantine/hooks";
 import { ProjectNavigation } from "@/features/project/components/project-navigation";
 import { useGetSpaceBySlugQuery } from "@/features/space/queries/space-query";
@@ -51,7 +51,6 @@ export function AppHeader() {
   const toggleDesktop = useToggleSidebar(desktopSidebarAtom);
   const { isTrial, trialDaysLeft } = useTrial();
   const location = useLocation();
-  const isHome = useMatch(APP_ROUTE.HOME);
   const toggleAside = useToggleAside();
   const [workspace] = useAtom(workspaceAtom);
   const aiChatEnabled = workspace?.settings?.ai?.chat === true;
@@ -88,7 +87,7 @@ export function AppHeader() {
             />
           </Tooltip>
 
-          {!isHome && <HeaderSpaceNavigation />}
+          <HeaderSpaceNavigation />
 
           <Group ml={50} gap={5} className={classes.links} visibleFrom="sm">
             {items}
