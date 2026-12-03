@@ -1,15 +1,21 @@
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
   Inject,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { AcceptInviteDto, InviteUserDto } from '../dto/invitation.dto';
+import {
+  AcceptInviteDto,
+  InvitationTokenDto,
+  InviteUserDto,
+  ScopedInviteDto,
+} from '../dto/invitation.dto';
 import { UserRepo } from '@docmost/db/repos/user/user.repo';
 import { InjectKysely } from 'nestjs-kysely';
-import { KyselyDB } from '@docmost/db/types/kysely.types';
+import { KyselyDB, KyselyTransaction } from '@docmost/db/types/kysely.types';
 import { sql } from 'kysely';
 import { executeTx } from '@docmost/db/utils';
 import {
@@ -22,7 +28,7 @@ import { MailService } from '../../../integrations/mail/mail.service';
 import InvitationEmail from '@docmost/transactional/emails/invitation-email';
 import { GroupUserRepo } from '@docmost/db/repos/group/group-user.repo';
 import InvitationAcceptedEmail from '@docmost/transactional/emails/invitation-accepted-email';
-import { TokenService } from '../../auth/services/token.service';
+import { WsService } from '../../../ws/ws.service';
 import { SessionService } from '../../session/session.service';
 import { nanoIdGen, stripLinks } from '../../../common/helpers';
 import { PaginationOptions } from '@docmost/db/pagination/pagination-options';
@@ -50,6 +56,17 @@ import {
 import { INVITATION_EXPIRY_DAYS } from '../workspace.constants';
 import { addDays } from 'date-fns';
 import { WorkspaceSeatService } from './workspace-seat.service';
+import {
+  requireProjectManager,
+  requireSpaceManager,
+} from '../../project/project.access';
+import { isUserDisabled } from '../../../common/helpers/utils';
+import { SpaceRole, UserRole } from '../../../common/helpers/types/permission';
+
+type InviteScope = Pick<
+  WorkspaceInvitation,
+  'spaceId' | 'projectId' | 'accessRole'
+>;
 
 @Injectable()
 export class WorkspaceInvitationService {
@@ -59,19 +76,36 @@ export class WorkspaceInvitationService {
     private groupUserRepo: GroupUserRepo,
     private mailService: MailService,
     private domainService: DomainService,
-    private tokenService: TokenService,
     private sessionService: SessionService,
     @InjectKysely() private readonly db: KyselyDB,
     @InjectQueue(QueueName.BILLING_QUEUE) private billingQueue: Queue,
     private readonly environmentService: EnvironmentService,
     @Inject(AUDIT_SERVICE) private readonly auditService: IAuditService,
     private readonly workspaceSeatService: WorkspaceSeatService,
+    private readonly ws: WsService,
   ) {}
 
-  async getInvitations(workspaceId: string, pagination: PaginationOptions) {
+  async getInvitations(
+    workspaceId: string,
+    pagination: PaginationOptions,
+    userId: string,
+  ) {
     let query = this.db
       .selectFrom('workspaceInvitations')
-      .select(['id', 'email', 'role', 'workspaceId', 'createdAt', 'expiresAt'])
+      .select([
+        'id',
+        'email',
+        'role',
+        'workspaceId',
+        'projectId',
+        'spaceId',
+        'accessRole',
+        'createdAt',
+        'expiresAt',
+      ])
+      .where((eb) =>
+        eb.or([eb('accessRole', 'is', null), eb('invitedById', '=', userId)]),
+      )
       .where('workspaceId', '=', workspaceId);
 
     if (pagination.query) {
@@ -93,11 +127,37 @@ export class WorkspaceInvitationService {
     });
   }
 
-  async getInvitationById(invitationId: string, workspace: Workspace) {
+  async getInvitationById(dto: InvitationTokenDto, workspace: Workspace) {
     const invitation = await this.db
       .selectFrom('workspaceInvitations')
-      .select(['id', 'email', 'createdAt', 'expiresAt'])
-      .where('id', '=', invitationId)
+      .select([
+        'id',
+        'email',
+        'createdAt',
+        'expiresAt',
+        'projectId',
+        'spaceId',
+        'accessRole',
+      ])
+      .select((eb) => [
+        eb
+          .selectFrom('spaces')
+          .select('slug')
+          .whereRef('spaces.id', '=', 'workspaceInvitations.spaceId')
+          .as('spaceSlug'),
+        eb
+          .selectFrom('spaces')
+          .select('name')
+          .whereRef('spaces.id', '=', 'workspaceInvitations.spaceId')
+          .as('spaceName'),
+        eb
+          .selectFrom('projects')
+          .select('name')
+          .whereRef('projects.id', '=', 'workspaceInvitations.projectId')
+          .as('projectName'),
+      ])
+      .where('id', '=', dto.invitationId)
+      .where('token', '=', dto.token)
       .where('workspaceId', '=', workspace.id)
       .executeTakeFirst();
 
@@ -109,13 +169,25 @@ export class WorkspaceInvitationService {
       throw new BadRequestException('Invitation has expired');
     }
 
-    return { ...invitation, enforceSso: workspace.enforceSso };
+    const accountExists = invitation.accessRole
+      ? !!(await this.userRepo.findByEmail(invitation.email, workspace.id))
+      : false;
+    return { ...invitation, accountExists, enforceSso: workspace.enforceSso };
   }
 
   async getInvitationTokenById(invitationId: string, workspaceId: string) {
     const invitation = await this.db
       .selectFrom('workspaceInvitations')
-      .select(['id', 'email', 'role', 'token', 'expiresAt'])
+      .select([
+        'id',
+        'email',
+        'role',
+        'token',
+        'expiresAt',
+        'spaceId',
+        'projectId',
+        'accessRole',
+      ])
       .where('id', '=', invitationId)
       .where('workspaceId', '=', workspaceId)
       .executeTakeFirst();
@@ -132,7 +204,10 @@ export class WorkspaceInvitationService {
     workspace: Workspace,
     authUser: User,
   ): Promise<void> {
-    const { emails, role, groupIds } = inviteUserDto;
+    const { role, groupIds } = inviteUserDto;
+    const emails = [
+      ...new Set(inviteUserDto.emails.map((email) => email.toLowerCase())),
+    ];
     const message = normalizeInvitationMessage(inviteUserDto.message);
 
     if (isAdminActingOnOwner(authUser.role, role)) {
@@ -146,7 +221,7 @@ export class WorkspaceInvitationService {
     try {
       await executeTx(this.db, async (trx) => {
         // we do not want to invite existing members
-        const findExistingUsers = await this.db
+        const findExistingUsers = await trx
           .selectFrom('users')
           .select(['email'])
           .where('users.email', 'in', emails)
@@ -159,7 +234,7 @@ export class WorkspaceInvitationService {
         }
 
         // filter out existing users; a repeated email would fail the upsert
-        const inviteEmails = [...new Set(emails)].filter(
+        const inviteEmails = emails.filter(
           (email) => !existingUserEmails.includes(email),
         );
 
@@ -194,7 +269,7 @@ export class WorkspaceInvitationService {
           .values(invitesToInsert)
           .onConflict((oc) =>
             oc
-              .columns(['email', 'workspaceId'])
+              .constraint('invitations_email_scope_unique')
               .doUpdateSet((eb) => ({
                 role: eb.ref('excluded.role'),
                 token: eb.ref('excluded.token'),
@@ -250,6 +325,280 @@ export class WorkspaceInvitationService {
     }
   }
 
+  private async assertCanInvite(
+    scope: Pick<InviteScope, 'projectId' | 'spaceId'>,
+    workspaceId: string,
+    user: User,
+    trx?: KyselyTransaction,
+  ) {
+    if (!user || user.workspaceId !== workspaceId || isUserDisabled(user)) {
+      throw new ForbiddenException();
+    }
+    await executeTx(
+      this.db,
+      async (tx) => {
+        if (scope.projectId)
+          await requireProjectManager(tx, user, scope.projectId);
+        if (scope.spaceId) {
+          const space = await requireSpaceManager(tx, user, scope.spaceId);
+          if (
+            space.archivedAt ||
+            (scope.projectId && scope.projectId !== space.projectId)
+          ) {
+            throw new BadRequestException(
+              'The space is unavailable for this invitation',
+            );
+          }
+        }
+      },
+      trx,
+    );
+  }
+
+  private async grantScope(
+    trx: KyselyTransaction,
+    scope: InviteScope,
+    recipient: Pick<User, 'id' | 'email' | 'workspaceId'>,
+    invitedById: string,
+  ) {
+    const userId = recipient.id;
+    if (
+      scope.accessRole !== SpaceRole.READER &&
+      scope.accessRole !== SpaceRole.WRITER
+    ) {
+      throw new BadRequestException('Invalid invited role');
+    }
+
+    if (scope.spaceId) {
+      const override = await trx
+        .selectFrom('spaceAccessOverrides')
+        .select('role')
+        .where('spaceId', '=', scope.spaceId)
+        .where('userId', '=', userId)
+        .executeTakeFirst();
+      if (
+        override?.role === 'none' ||
+        (override?.role === 'reader' && scope.accessRole === 'writer')
+      ) {
+        throw new BadRequestException(
+          'A space access override prevents this grant. Update the member’s space access.',
+        );
+      }
+    }
+
+    // Only a writer invite can raise an existing reader grant. Admins keep their role.
+    if (scope.projectId) {
+      await trx
+        .insertInto('projectMembers')
+        .values({ projectId: scope.projectId, userId, role: scope.accessRole })
+        .onConflict((oc) =>
+          oc
+            .columns(['projectId', 'userId'])
+            .doUpdateSet({ role: scope.accessRole })
+            .where('projectMembers.role', '=', SpaceRole.READER),
+        )
+        .execute();
+    }
+    if (scope.spaceId) {
+      await trx
+        .insertInto('spaceMembers')
+        .values({
+          spaceId: scope.spaceId,
+          userId,
+          role: scope.accessRole,
+          addedById: invitedById,
+        })
+        .onConflict((oc) =>
+          oc
+            .columns(['spaceId', 'userId'])
+            .doUpdateSet({ role: scope.accessRole })
+            .where('spaceMembers.role', '=', SpaceRole.READER),
+        )
+        .execute();
+    }
+    // A fulfilled link must not regrant access after a later removal.
+    await trx
+      .deleteFrom('workspaceInvitations')
+      .where('workspaceId', '=', recipient.workspaceId)
+      .where('email', '=', recipient.email.toLowerCase())
+      .where('spaceId', scope.spaceId ? '=' : 'is', scope.spaceId)
+      .where('projectId', scope.projectId ? '=' : 'is', scope.projectId)
+      .where(
+        'accessRole',
+        'in',
+        scope.accessRole === 'writer' ? ['reader', 'writer'] : ['reader'],
+      )
+      .execute();
+  }
+
+  async createScopedInvitation(
+    dto: ScopedInviteDto,
+    workspace: Workspace,
+    user: User,
+  ) {
+    if (!dto.projectId && !dto.spaceId)
+      throw new BadRequestException('Choose a project or space');
+    const email = dto.email.toLowerCase();
+    const scope: InviteScope = {
+      projectId: dto.projectId ?? null,
+      spaceId: dto.spaceId ?? null,
+      accessRole: dto.accessRole ?? SpaceRole.READER,
+    };
+    validateAllowedEmail(email, workspace);
+
+    let existingUserId: string;
+    const invitation = await executeTx(this.db, async (trx) => {
+      await this.assertCanInvite(scope, workspace.id, user, trx);
+      const existing = await this.userRepo.findByEmail(email, workspace.id, {
+        trx,
+      });
+      if (existing) {
+        if (isUserDisabled(existing))
+          throw new BadRequestException('This account is inactive');
+        existingUserId = existing.id;
+        await this.grantScope(trx, scope, existing, user.id);
+        return;
+      }
+
+      await this.workspaceSeatService.assertSeatsAvailable(workspace.id);
+      return trx
+        .insertInto('workspaceInvitations')
+        .values({
+          ...scope,
+          email,
+          workspaceId: workspace.id,
+          invitedById: user.id,
+          role: UserRole.MEMBER,
+          token: nanoIdGen(16),
+          expiresAt: addDays(new Date(), INVITATION_EXPIRY_DAYS),
+        })
+        .onConflict((oc) =>
+          oc.constraint('invitations_email_scope_unique').doUpdateSet((eb) => ({
+            token: eb
+              .case()
+              .when('workspaceInvitations.expiresAt', '<', new Date())
+              .then(eb.ref('excluded.token'))
+              .else(eb.ref('workspaceInvitations.token'))
+              .end(),
+            invitedById: user.id,
+            expiresAt: eb.ref('excluded.expiresAt'),
+            updatedAt: new Date(),
+          })),
+        )
+        .returningAll()
+        .executeTakeFirstOrThrow();
+    });
+
+    this.auditService.log({
+      event: AuditEvent.WORKSPACE_INVITE_CREATED,
+      resourceType: AuditResource.WORKSPACE_INVITATION,
+      resourceId: invitation?.id,
+      changes: { after: { email, ...scope } },
+      metadata: { existingAccount: !invitation },
+    });
+    if (!invitation) {
+      await this.notifyRecipient(existingUserId);
+      return { granted: true };
+    }
+
+    const inviteLink =
+      !this.environmentService.isCloud() && user.role === UserRole.OWNER
+        ? await this.buildInviteLink({
+            invitationId: invitation.id,
+            inviteToken: invitation.token,
+            hostname: workspace.hostname,
+          })
+        : undefined;
+    try {
+      await this.sendInvitationMail(
+        invitation.id,
+        email,
+        invitation.token,
+        user.name,
+        workspace.hostname,
+      );
+    } catch (error) {
+      if (!inviteLink) throw error;
+      this.logger.warn('Could not queue scoped invitation email');
+      return { granted: false, inviteLink, emailFailed: true };
+    }
+    return { granted: false, inviteLink };
+  }
+
+  private async claimInvitation(
+    dto: InvitationTokenDto,
+    workspace: Workspace,
+    trx: KyselyTransaction,
+    account: 'new' | 'existing',
+  ) {
+    const invitation = await trx
+      .selectFrom('workspaceInvitations')
+      .selectAll()
+      .where('id', '=', dto.invitationId)
+      .where('workspaceId', '=', workspace.id)
+      .where('token', '=', dto.token)
+      .executeTakeFirst();
+
+    if (!invitation) throw new BadRequestException('Invalid invitation');
+    if (invitation.expiresAt < new Date())
+      throw new BadRequestException('Invitation has expired');
+    validateAllowedEmail(invitation.email, workspace);
+    if (invitation.accessRole) {
+      const inviter = await this.userRepo.findById(
+        invitation.invitedById,
+        workspace.id,
+        { trx },
+      );
+      await this.assertCanInvite(invitation, workspace.id, inviter, trx);
+    }
+    if (account === 'new') {
+      await this.workspaceSeatService.assertSeatForNewMember(workspace.id);
+    }
+    const claimed = await trx
+      .deleteFrom('workspaceInvitations')
+      .where('id', '=', invitation.id)
+      .where('workspaceId', '=', workspace.id)
+      .where('token', '=', dto.token)
+      .where('expiresAt', '>=', new Date())
+      .returning('id')
+      .executeTakeFirst();
+    if (!claimed)
+      throw new BadRequestException('Invitation expired or already accepted');
+    return invitation;
+  }
+
+  private async notifyRecipient(userId: string) {
+    try {
+      await this.ws.emitToUsers([userId], { operation: 'spaceAccessChanged' });
+    } catch (error) {
+      this.logger.warn(`Could not refresh recipient space access: ${error}`);
+    }
+  }
+
+  async acceptExistingInvitation(
+    dto: InvitationTokenDto,
+    workspace: Workspace,
+    user: User,
+  ) {
+    await executeTx(this.db, async (trx) => {
+      const invitation = await this.claimInvitation(
+        dto,
+        workspace,
+        trx,
+        'existing',
+      );
+      if (
+        !invitation.accessRole ||
+        user.workspaceId !== workspace.id ||
+        user.email.toLowerCase() !== invitation.email.toLowerCase()
+      ) {
+        throw new ForbiddenException('Sign in with the invited email address');
+      }
+      await this.grantScope(trx, invitation, user, invitation.invitedById);
+    });
+    await this.notifyRecipient(user.id);
+  }
+
   async acceptInvitation(
     dto: AcceptInviteDto,
     workspace: Workspace,
@@ -258,40 +607,32 @@ export class WorkspaceInvitationService {
     requiresLogin?: boolean;
     message?: string;
   }> {
-    const invitation = await this.db
-      .selectFrom('workspaceInvitations')
-      .selectAll()
-      .where('id', '=', dto.invitationId)
-      .where('workspaceId', '=', workspace.id)
-      .executeTakeFirst();
-
-    if (!invitation) {
-      throw new BadRequestException('Invitation not found');
-    }
-
-    if (dto.token !== invitation.token) {
-      throw new BadRequestException('Invalid invitation token');
-    }
-
-    if (invitation.expiresAt < new Date()) {
-      throw new BadRequestException('Invitation has expired');
-    }
-
-    validateSsoEnforcement(workspace);
-    validateAllowedEmail(invitation.email, workspace);
-    await this.workspaceSeatService.assertSeatForNewMember(workspace.id);
-
     let newUser: User;
+    let invitation: WorkspaceInvitation;
 
     try {
       await executeTx(this.db, async (trx) => {
+        invitation = await this.claimInvitation(dto, workspace, trx, 'new');
+        if (!invitation.accessRole) validateSsoEnforcement(workspace);
+        if (!workspace.enforceSso && !dto.password)
+          throw new BadRequestException('Password is required');
+        if (
+          await this.userRepo.findByEmail(invitation.email, workspace.id, {
+            trx,
+          })
+        ) {
+          throw new BadRequestException(
+            'Sign in with your existing account to accept this invitation',
+          );
+        }
         newUser = await this.userRepo.insertUser(
           {
             name: dto.name,
             email: invitation.email,
             emailVerifiedAt: new Date(),
-            password: dto.password,
-            role: invitation.role,
+            password: workspace.enforceSso ? nanoIdGen(48) : dto.password,
+            role: invitation.accessRole ? UserRole.MEMBER : invitation.role,
+            isSpaceGuest: !!invitation.accessRole,
             invitedById: invitation.invitedById,
             workspaceId: workspace.id,
           },
@@ -301,6 +642,16 @@ export class WorkspaceInvitationService {
             locale: getWorkspaceDefaultLocale(workspace),
           },
         );
+
+        if (invitation.accessRole) {
+          await this.grantScope(
+            trx,
+            invitation,
+            newUser,
+            invitation.invitedById,
+          );
+          return;
+        }
 
         // add user to default group
         await this.groupUserRepo.addUserToDefaultGroup(
@@ -332,14 +683,9 @@ export class WorkspaceInvitationService {
               .execute();
           }
         }
-
-        // delete invitation record
-        await trx
-          .deleteFrom('workspaceInvitations')
-          .where('id', '=', invitation.id)
-          .execute();
       });
     } catch (err: any) {
+      if (err instanceof HttpException) throw err;
       this.logger.error(`acceptInvitation - ${err}`);
       if (err.message.includes('unique constraint')) {
         throw new BadRequestException('Invitation already accepted');
@@ -395,7 +741,7 @@ export class WorkspaceInvitationService {
       });
     }
 
-    if (workspace.enforceMfa) {
+    if (workspace.enforceMfa || workspace.enforceSso) {
       return {
         requiresLogin: true,
       };
@@ -408,6 +754,7 @@ export class WorkspaceInvitationService {
   async resendInvitation(
     invitationId: string,
     workspace: Workspace,
+    user: User,
   ): Promise<void> {
     const invitation = await this.db
       .selectFrom('workspaceInvitations')
@@ -420,6 +767,8 @@ export class WorkspaceInvitationService {
       throw new BadRequestException('Invitation not found');
     }
 
+    if (invitation.accessRole)
+      await this.assertCanInvite(invitation, workspace.id, user);
     const token = await this.renewInvitation(invitation, workspace.id);
 
     const invitedByUser = await this.userRepo.findById(
@@ -475,13 +824,25 @@ export class WorkspaceInvitationService {
   async revokeInvitation(
     invitationId: string,
     workspaceId: string,
+    user: User,
   ): Promise<void> {
     const invitation = await this.db
       .selectFrom('workspaceInvitations')
-      .select(['id', 'email', 'role', 'message'])
+      .select([
+        'id',
+        'email',
+        'role',
+        'message',
+        'accessRole',
+        'projectId',
+        'spaceId',
+      ])
       .where('id', '=', invitationId)
       .where('workspaceId', '=', workspaceId)
       .executeTakeFirst();
+
+    if (invitation?.accessRole)
+      await this.assertCanInvite(invitation, workspaceId, user);
 
     await this.db
       .deleteFrom('workspaceInvitations')
@@ -508,11 +869,16 @@ export class WorkspaceInvitationService {
   async getInvitationLinkById(
     invitationId: string,
     workspace: Workspace,
+    user: User,
   ): Promise<string> {
     const invitation = await this.getInvitationTokenById(
       invitationId,
       workspace.id,
     );
+    if (invitation.accessRole) {
+      if (user.role !== UserRole.OWNER) throw new ForbiddenException();
+      await this.assertCanInvite(invitation, workspace.id, user);
+    }
     let inviteToken = invitation.token;
 
     // instances without SMTP rely on this link, so it renews an expired invite
@@ -561,16 +927,17 @@ export class WorkspaceInvitationService {
       hostname,
     });
 
+    const inviterName = invitedByName || 'A workspace member';
     const emailTemplate = InvitationEmail({
       inviteLink,
       expiresInDays: INVITATION_EXPIRY_DAYS,
-      invitedByName: stripLinks(invitedByName).replace(/\s+/g, ' ').trim(),
+      invitedByName: stripLinks(inviterName).replace(/\s+/g, ' ').trim(),
       message,
     });
 
     await this.mailService.sendToQueue({
       to: inviteeEmail,
-      subject: `${invitedByName} invited you to Docmost`,
+      subject: `${inviterName} invited you to Docmost`,
       template: emailTemplate,
     });
   }

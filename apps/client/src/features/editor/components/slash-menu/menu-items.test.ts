@@ -41,6 +41,18 @@ const titles = (query: string, editor?: Editor) =>
     .map((item) => item.title);
 
 describe("slash menu", () => {
+  it("offers Page first for /page in a page editor and runs it on the slash range", () => {
+    const editor = editorWhere(true);
+    const createLinkedPage = vi.fn();
+    Object.assign(editor, { storage: { createLinkedPage } });
+    const [item] = Object.values(getSuggestionItems({ query: "page", editor })).flat();
+    expect(item.title).toBe("Page");
+    const range = { from: 1, to: 6 };
+    item.command({ editor, range });
+    expect(createLinkedPage).toHaveBeenCalledWith(range);
+    expect(titles("page", editorWhere(true))).not.toContain("Page");
+  });
+
   it("hides Tabs where tabs can't be inserted, such as inside a tab", () => {
     expect(titles("tabs", editorWhere(true))).toContain("Tabs");
     expect(titles("tabs", editorWhere(false))).not.toContain("Tabs");
@@ -165,7 +177,9 @@ it("gives new team databases independent IDs and retains an existing block's set
       content: [
         {
           type: "subpages",
-          attrs: { layout: "board", databaseId: ids[0], groupBy: ids[1] },
+          attrs: { layout: "board", databaseId: ids[0], groupBy: ids[1], fullPage: true,
+            savedViews: [{ id: ids[1], name: "Pipeline", layout: "table",
+              viewSettings: { table: { sort: {field: "title", direction: "desc"} } } }] },
         },
         { type: "subpages", attrs: { layout: "table" } },
       ],
@@ -177,8 +191,12 @@ it("gives new team databases independent IDs and retains an existing block's set
     expect(restored[0].attrs).toMatchObject({
       databaseId: ids[0],
       groupBy: ids[1],
+      fullPage: true,
+      savedViews: [{ id: ids[1], name: "Pipeline", layout: "table",
+        viewSettings: { table: { sort: {field: "title", direction: "desc"} } } }],
     });
     expect(restored[1].attrs.databaseId).toBeNull();
+    expect(restored[1].attrs.savedViews).toBeNull();
   } finally {
     editor.destroy();
   }

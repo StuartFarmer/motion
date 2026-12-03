@@ -10,13 +10,11 @@ import CreateSpaceModal from "@/features/space/components/create-space-modal";
 import { AllSpacesList } from "@/features/space/components/spaces-page";
 import FavoriteSpacesGrid from "@/features/space/components/spaces-page/favorite-spaces-grid";
 import { usePaginateAndSearch } from "@/hooks/use-paginate-and-search";
-import useUserRole from "@/hooks/use-user-role";
 import { DocumentTitle } from "@/components/ui/document-title.tsx";
 import { SpaceListStatus } from "@/features/space/types/space.types";
 
 export default function Spaces() {
   const { t } = useTranslation();
-  const { isAdmin } = useUserRole();
   const { search, cursor, goNext, goPrev, handleSearch, resetPagination } =
     usePaginateAndSearch();
   const [status, setStatus] = useState<SpaceListStatus>("active");
@@ -48,7 +46,7 @@ export default function Spaces() {
       <Container size={"800"} pt="xl">
         <Group justify="space-between" mb="xl">
           <Title order={1} size="h3">{t("Spaces")}</Title>
-          {isAdmin && <CreateSpaceModal />}
+          <CreateSpaceModal />
         </Group>
 
         <FavoriteSpacesGrid />

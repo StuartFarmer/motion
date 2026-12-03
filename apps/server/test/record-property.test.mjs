@@ -4,6 +4,7 @@ import {
   acceptsPropertyValue,
   acceptsDefinition,
   convertPropertyValue,
+  isLookupTarget,
   pageField,
   propertyKinds,
 } from '../../../packages/editor-ext/src/lib/subpages/record-property.ts';
@@ -39,11 +40,22 @@ const examples = {
     [['Red', 'Green'], []],
     [['Missing'], 'Red', ['Red', 'Red']],
   ],
+  relation: [
+    [[], ['0194ef52-cccc-7777-8000-111111111111']],
+    [
+      'not an array',
+      ['not a record'],
+      [
+        '0194ef52-cccc-7777-8000-111111111111',
+        '0194ef52-cccc-7777-8000-111111111111',
+      ],
+    ],
+  ],
 };
 
 for (const kind of propertyKinds) {
-  if (pageField(kind)) {
-    test(kind + ' always reads its value from the page', () => {
+  if (pageField(kind) || kind === 'lookup' || kind === 'rollup') {
+    test(kind + ' always derives its value on read', () => {
       for (const value of [null, '2028-02-29', 'Red', ['Red']])
         assert.equal(acceptsPropertyValue({ kind, options: [] }, value), false);
     });
@@ -58,6 +70,86 @@ for (const kind of propertyKinds) {
       assert.equal(acceptsPropertyValue(property, value), false);
   });
 }
+
+test('model definitions require canonical references and operation-specific settings', () => {
+  const id = '0194ef52-cccc-7777-8000-111111111111';
+  const accepts = (kind, settings, options = []) =>
+    acceptsDefinition({ kind, options, settings });
+  assert.ok(accepts('relation', { targetPageId: id, targetBlockId: id }));
+  assert.ok(
+    accepts('relation', {
+      targetPageId: id,
+      targetBlockId: id,
+      relationLimit: 1,
+    }),
+  );
+  assert.equal(
+    accepts('relation', {
+      targetPageId: id,
+      targetBlockId: id,
+      relationLimit: 2,
+    }),
+    false,
+  );
+  assert.ok(
+    accepts('lookup', { relationPropertyId: id, targetPropertyId: id }),
+  );
+  assert.ok(accepts('rollup', { relationPropertyId: id, operation: 'count' }));
+  for (const operation of ['sum', 'average', 'min', 'max'])
+    assert.ok(
+      accepts('rollup', {
+        relationPropertyId: id,
+        targetPropertyId: id,
+        operation,
+      }),
+    );
+  for (const [kind, settings] of [
+    ['relation', { targetPageId: id }],
+    ['relation', { targetPageId: id, targetBlockId: id.toUpperCase() }],
+    ['lookup', { targetPageId: id, targetPropertyId: id }],
+    [
+      'lookup',
+      { relationPropertyId: id, targetPropertyId: id, operation: 'sum' },
+    ],
+    ['rollup', { relationPropertyId: id, operation: 'sum' }],
+    [
+      'rollup',
+      { relationPropertyId: id, operation: 'count', targetPropertyId: id },
+    ],
+    ['rollup', { relationPropertyId: id, operation: 'invalid' }],
+  ])
+    assert.equal(accepts(kind, settings), false);
+  assert.equal(
+    accepts('relation', { targetPageId: id, targetBlockId: id }, ['A']),
+    false,
+  );
+  const links = Array.from(
+    { length: 101 },
+    (_, index) => '0194ef52-cccc-7777-8000-' + String(index).padStart(12, '0'),
+  );
+  const relation = { kind: 'relation', options: [] };
+  assert.ok(acceptsPropertyValue(relation, links.slice(0, 100)));
+  assert.equal(acceptsPropertyValue(relation, links), false);
+  assert.equal(
+    acceptsPropertyValue(
+      { ...relation, settings: { relationLimit: 1 } },
+      links.slice(0, 2),
+    ),
+    false,
+  );
+  assert.deepEqual(propertyKinds.filter(isLookupTarget).sort(), [
+    'checkbox',
+    'date',
+    'email',
+    'multi-select',
+    'number',
+    'phone',
+    'select',
+    'status',
+    'text',
+    'url',
+  ]);
+});
 
 test('settings belong to their atom and plain definitions work without settings', () => {
   assert.ok(acceptsDefinition({ kind: 'text', options: [] }));

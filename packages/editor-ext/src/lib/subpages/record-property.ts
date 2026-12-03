@@ -16,8 +16,24 @@ import {
   isNumberSettings,
   type NumberSettings,
 } from './property-scalar.ts';
+import {
+  isModelProperty,
+  isModelSettings,
+  isRelationValue,
+  type ModelKind,
+  type ModelSettings,
+} from './property-model.ts';
+export {
+  isModelProperty,
+  isLookupTarget,
+  isRelationValue,
+  rollupOperations,
+  type ModelKind,
+  type ModelSettings,
+  type RollupOperation,
+} from './property-model.ts';
 
-type Atom = 'text' | 'number' | 'datetime' | 'choice' | 'boolean';
+type Atom = 'text' | 'number' | 'datetime' | 'choice' | 'boolean' | 'model';
 type PageField = 'createdAt' | 'updatedAt' | 'creatorId' | 'lastUpdatedById';
 
 // Kinds choose the stored atom and, for read-only properties, its source on the record page.
@@ -34,6 +50,9 @@ export const propertyTypes = {
   phone: { atom: 'text', label: 'Phone' },
   email: { atom: 'text', label: 'Email' },
   formula: { atom: 'text', label: 'Formula (LaTeX)' },
+  relation: { atom: 'model', label: 'Relation' },
+  lookup: { atom: 'model', label: 'Lookup' },
+  rollup: { atom: 'model', label: 'Rollup' },
   'created-time': {
     atom: 'datetime',
     label: 'Created time',
@@ -69,16 +88,19 @@ export const propertyKinds = Object.keys(propertyTypes) as PropertyKind[];
 export type PropertyValue = string | number | boolean | string[] | null;
 export type PropertySettings = ChoiceSettings &
   NumberSettings &
+  ModelSettings &
   DateSettings & { showFullUrl?: boolean };
-type SettingsFor<K extends PropertyKind> = K extends ChoiceKind
-  ? ChoiceSettings
-  : K extends 'number'
-    ? NumberSettings
-    : (typeof propertyTypes)[K]['atom'] extends 'datetime'
-      ? DateSettings
-      : K extends 'url'
-        ? { showFullUrl?: boolean }
-        : Record<string, never>;
+type SettingsFor<K extends PropertyKind> = K extends ModelKind
+  ? ModelSettings
+  : K extends ChoiceKind
+    ? ChoiceSettings
+    : K extends 'number'
+      ? NumberSettings
+      : (typeof propertyTypes)[K]['atom'] extends 'datetime'
+        ? DateSettings
+        : K extends 'url'
+          ? { showFullUrl?: boolean }
+          : Record<string, never>;
 
 export type RecordProperty<K extends PropertyKind = PropertyKind> =
   K extends PropertyKind
@@ -225,6 +247,7 @@ export function acceptsDefinition({
   if (isChoiceProperty(kind) || kind === 'person')
     return validatesChoiceSettings(kind, options, settings);
   if (options.length) return false;
+  if (isModelProperty(kind)) return isModelSettings(kind, settings);
   if (isPropertyAtom(kind, 'datetime')) return isDateSettings(settings);
   if (kind === 'number') return isNumberSettings(settings);
   if (kind === 'url')
@@ -240,8 +263,19 @@ export function acceptsPropertyValue(
   { kind, options, settings = {} }: PropertyDefinition,
   value: unknown,
 ): value is PropertyValue {
-  if (!Object.hasOwn(propertyTypes, kind) || pageField(kind)) return false;
+  if (
+    !Object.hasOwn(propertyTypes, kind) ||
+    pageField(kind) ||
+    kind === 'lookup' ||
+    kind === 'rollup'
+  )
+    return false;
   if (value === null) return true;
+  if (kind === 'relation')
+    return (
+      isRelationValue(value) &&
+      (settings.relationLimit !== 1 || value.length <= 1)
+    );
   if (isChoiceProperty(kind) || kind === 'person')
     return acceptsChoice(kind, options, settings, value);
   switch (kind) {

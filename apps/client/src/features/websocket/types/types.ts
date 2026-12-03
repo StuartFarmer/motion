@@ -105,6 +105,7 @@ export type SpaceDeletedEvent = {
 };
 
 export type WebSocketEvent =
+  | { operation: "spaceAccessChanged" }
   | InvalidateEvent
   | CommentCreatedEvent
   | CommentUpdatedEvent

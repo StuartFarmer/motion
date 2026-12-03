@@ -19,13 +19,23 @@
     }
 }
 
-.sectionPages {
-    margin-bottom: 0;
-    overflow-y: hidden;
+.treeSections {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mantine-spacing-md);
+    min-height: 0;
+    margin-inline: calc(var(--mantine-spacing-md) * -1);
+    overflow-y: auto;
+}
 
-    .pages {
-        height: 100%;
-        padding-bottom: 26px;
+.treeSection {
+    display: flex;
+    flex-direction: column;
+    min-height: 4rem;
+
+    & + & {
+        border-top: rem(1px) solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+        padding-top: var(--mantine-spacing-md);
     }
 }
 
@@ -63,9 +73,15 @@
 }
 
 .pages {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
     padding-left: calc(var(--mantine-spacing-md) - rem(6px));
     padding-right: calc(var(--mantine-spacing-md) - rem(6px));
-    padding-bottom: var(--mantine-spacing-md);
+    > div {
+        height: auto;
+        min-height: 0;
+    }
 }
 
 .pagesHeader {

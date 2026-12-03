@@ -12,6 +12,10 @@ import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import type { IPage } from "@/features/page/types/page.types";
+import type {
+  NamedDatabaseView,
+  DatabaseViewSettings,
+} from "@docmost/editor-ext";
 import { PageDatabase } from "./page-database-block";
 
 const api = vi.hoisted(() => ({
@@ -73,6 +77,8 @@ function openDatabase(
   function View() {
     const [groupBy, setGroupBy] = useState(savedGroup);
     const [layout, setLayout] = useState<"table" | "board">("table");
+    const [savedViews, setSavedViews] = useState<NamedDatabaseView[]>([]);
+    const [viewSettings, setViewSettings] = useState<DatabaseViewSettings>({});
     return (
       <PageDatabase
         pageId="parent"
@@ -81,10 +87,14 @@ function openDatabase(
         editable={editable}
         blockId={blockId}
         groupBy={groupBy}
+        viewSettings={viewSettings}
+        savedViews={savedViews}
         onSettingsChange={(changes) => {
           api.settings(changes);
           if (changes.groupBy !== undefined) setGroupBy(changes.groupBy);
           if (changes.layout) setLayout(changes.layout);
+          if (changes.savedViews) setSavedViews(changes.savedViews);
+          if (changes.viewSettings) setViewSettings(changes.viewSettings);
         }}
       />
     );
@@ -250,8 +260,38 @@ it("edits a typed column and shows its persisted value on a board card", async (
   openDatabase(false);
   await screen.findByText("Estimate");
   fireEvent.click(screen.getByRole("button", { name: "Board" }));
-  expect(await screen.findByText("Estimate · 0")).toBeTruthy();
+  const field = await screen.findByText("Estimate", { selector: "dt" });
+  expect(field.nextElementSibling?.textContent).toBe("0");
   expect(screen.queryByRole("button", { name: "Add column" })).toBeNull();
+});
+
+it("shows the same saved cover in the grid and on a board card, keeping the page link when the image fails", async () => {
+  const coverPhoto = "/api/files/496d8fbc-623f-4835-95e3-054b26765959/team.jpg";
+  api.list.mockResolvedValue({
+    pages: [
+      {
+        items: [
+          { id: "a", title: "Team", slugId: "team", coverPhoto },
+          { id: "b", title: "Notes", slugId: "notes", coverPhoto: null },
+        ],
+      },
+    ],
+  });
+  openDatabase(false);
+  const rowLink = await screen.findByRole("link", { name: "Team" });
+  expect(rowLink.querySelector("img")?.getAttribute("src")).toContain(
+    "team.jpg",
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Board" }));
+  const lane = await screen.findByRole("region", { name: "All pages" });
+  const photos = lane.querySelectorAll("img");
+  expect(photos).toHaveLength(1);
+  expect(photos[0].src).toContain(
+    "/files/496d8fbc-623f-4835-95e3-054b26765959/team.jpg",
+  );
+  fireEvent.error(photos[0]);
+  expect(lane.querySelector("img:not([hidden])")).toBeNull();
+  expect(within(lane).getByRole("link", { name: "Team" })).toBeTruthy();
 });
 
 it("adds a select column with its choices to an existing database", async () => {
@@ -614,5 +654,361 @@ it("uses the saved date format in the table and on cards while keeping the UTC c
     }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Board" }));
-  expect(screen.getByText("Deadline · " + rendered)).toBeTruthy();
+  expect(
+    screen.getByText("Deadline", { selector: "dt" }).nextElementSibling
+      ?.textContent,
+  ).toBe(rendered);
+});
+
+const targetPageId = "442c079a-7b67-47a2-944a-b737d8c6b3be";
+const targetBlockId = "d0aa8051-5d59-40bd-af34-d77ee94f14a2";
+const relation = {
+  id: "00ae9a7e-29ab-45bb-a389-a18491892f7c",
+  name: "Accounts",
+  kind: "relation",
+  options: [],
+  revision: 1,
+  settings: { targetPageId, targetBlockId },
+};
+const revenue = {
+  id: "f5e139ec-a055-4125-91b5-fb2cbab38539",
+  name: "Revenue",
+  kind: "number",
+};
+
+it("waits for a target table before saving a single-record relation from the header", async () => {
+  api.list.mockResolvedValue({ pages: [] });
+  api.post.mockResolvedValue({
+    data: {
+      tables: [
+        { pageId: targetPageId, blockId: targetBlockId, label: "Companies" },
+      ],
+    },
+  });
+  openDatabase();
+  fireEvent.click(await screen.findByRole("button", { name: "Add column" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(screen.getByLabelText("Column name"), {
+    target: { value: relation.name },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Relation" }));
+  await dialog.findByRole("option", { name: "Companies" });
+  expect(
+    dialog.getByRole<HTMLButtonElement>("button", { name: "Save column" })
+      .disabled,
+  ).toBe(true);
+  fireEvent.change(dialog.getByLabelText(/Target table/), {
+    target: { value: targetPageId + "/" + targetBlockId },
+  });
+  fireEvent.click(dialog.getByLabelText("Allow multiple records"));
+  fireEvent.click(dialog.getByRole("button", { name: "Save column" }));
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith(
+      "/team-databases/save-property",
+      expect.objectContaining({
+        name: relation.name,
+        kind: "relation",
+        settings: { targetPageId, targetBlockId, relationLimit: 1 },
+      }),
+    ),
+  );
+});
+
+it.each(["Lookup", "Rollup"])(
+  "configures a %s using the selected relation's eligible target fields",
+  async (kind) => {
+    api.list.mockResolvedValue({ pages: [] });
+    api.properties.mockResolvedValue({ properties: [relation], cells: [] });
+    api.post.mockResolvedValue({
+      data: {
+        properties: [
+          { id: targetBlockId, kind: "text", name: "Company name" },
+          revenue,
+          { id: "formula", kind: "formula", name: "Equation" },
+        ],
+      },
+    });
+    openDatabase();
+    fireEvent.click(await screen.findByRole("button", { name: "Add column" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(screen.getByLabelText("Column name"), {
+      target: { value: "Totals" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: kind }));
+    fireEvent.change(dialog.getByLabelText(/Relation property/), {
+      target: { value: relation.id },
+    });
+    if (kind === "Rollup") {
+      expect(dialog.queryByLabelText(/Target property/)).toBeNull();
+      fireEvent.change(dialog.getByLabelText("Calculation"), {
+        target: { value: "sum" },
+      });
+    }
+    await dialog.findByRole("option", { name: "Revenue" });
+    expect(!!dialog.queryByRole("option", { name: "Company name" })).toBe(
+      kind === "Lookup",
+    );
+    expect(dialog.queryByRole("option", { name: "Equation" })).toBeNull();
+    expect(api.post).toHaveBeenCalledWith("/team-databases/model-fields", {
+      pageId: "parent",
+      blockId: "parent",
+      targetPageId,
+      targetBlockId,
+    });
+    fireEvent.change(dialog.getByLabelText(/Target property/), {
+      target: { value: revenue.id },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Save column" }));
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith(
+        "/team-databases/save-property",
+        expect.objectContaining({
+          kind: kind.toLowerCase(),
+          settings: {
+            relationPropertyId: relation.id,
+            targetPropertyId: revenue.id,
+            ...(kind === "Rollup" && { operation: "sum" }),
+          },
+        }),
+      ),
+    );
+  },
+);
+
+it("links records across searches and spaces, and shows read-only computed values in both views", async () => {
+  const first = {
+    id: "77898229-b71c-4443-a018-2e5b7df901a6",
+    title: "North",
+    slugId: "abcd",
+    spaceSlug: "sales",
+  };
+  const second = {
+    id: "7e5d4ce2-20df-48e1-b686-7d544b5d2865",
+    title: "South",
+    slugId: "efgh",
+    spaceSlug: "sales",
+  };
+  const third = {
+    id: "c2436d49-cdd0-48f6-8972-ac2dd1426a97",
+    title: "West",
+    slugId: "ijkl",
+    spaceSlug: "sales",
+  };
+  const records = [first, second, third];
+  let links = [first.id];
+  api.list.mockResolvedValue({
+    pages: [
+      { items: [{ id: "r", slugId: "r", title: "Deal", canEdit: true }] },
+    ],
+  });
+  api.properties.mockImplementation(async () => ({
+    properties: [
+      relation,
+      { id: "regions", kind: "lookup", name: "Regions" },
+      { id: "total", kind: "rollup", name: "Total" },
+    ],
+    linkedRecords: Object.fromEntries(
+      records.filter((r) => links.includes(r.id)).map((r) => [r.id, r]),
+    ),
+    cells: [
+      { recordId: "r", propertyId: relation.id, value: links },
+      { recordId: "r", propertyId: "regions", value: ["Spain", "France"] },
+      { recordId: "r", propertyId: "total", value: 0 },
+    ],
+  }));
+  api.post.mockImplementation(async (path, body) => {
+    if (path === "/team-databases/model-records")
+      return {
+        data: {
+          records: body.search
+            ? records.filter((r) => r.title.toLowerCase().includes(body.search))
+            : [first],
+        },
+      };
+    links = body.value;
+  });
+  openDatabase(true, "db", relation.id);
+  const link = await screen.findByRole("link", { name: first.title });
+  expect(link.getAttribute("href")).toBe("/s/sales/p/north-abcd");
+  expect(screen.getByText("Spain, France")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Regions · Deal" })).toBeNull();
+  expect(screen.getByRole("cell", { name: "0" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Accounts · Deal" }));
+  const search = screen.getByPlaceholderText("Search records");
+  fireEvent.change(search, { target: { value: "sou" } });
+  fireEvent.click(await screen.findByRole("option", { name: second.title }));
+  fireEvent.change(search, { target: { value: "west" } });
+  const west = await screen.findByRole("option", { name: third.title });
+  expect(screen.getByText(second.title)).toBeTruthy();
+  fireEvent.click(west);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await screen.findByRole("link", { name: second.title });
+  expect(api.post).toHaveBeenCalledWith("/team-databases/set-cell", {
+    pageId: "parent",
+    blockId: "db",
+    recordId: "r",
+    id: relation.id,
+    revision: 1,
+    previous: [first.id],
+    value: [first.id, second.id, third.id],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Board" }));
+  const lane = within(screen.getByRole("region", { name: "All pages" }));
+  expect(
+    lane.getByRole("link", { name: second.title }).getAttribute("href"),
+  ).toBe("/s/sales/p/south-efgh");
+  expect(
+    lane.getByText("Regions", { selector: "dt" }).nextElementSibling
+      ?.textContent,
+  ).toBe("Spain, France");
+  expect(
+    lane.getByText("Total", { selector: "dt" }).nextElementSibling?.textContent,
+  ).toBe("0");
+  expect(lane.queryByLabelText("Move Deal")).toBeNull();
+  fireEvent.click(lane.getByRole("button", { name: "New page" }));
+  fireEvent.change(lane.getByLabelText("Record title"), {
+    target: { value: "New deal" },
+  });
+  fireEvent.click(lane.getByRole("button", { name: "Add" }));
+  await waitFor(() =>
+    expect(api.create).toHaveBeenCalledWith({
+      parentPageId: "parent",
+      spaceId: "space",
+      teamDatabaseId: "db",
+      title: "New deal",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "View settings" }));
+  expect(
+    within(await screen.findByLabelText("Group by"))
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["None", "Name"]);
+});
+
+it("replaces the linked record in a single-record relation, then clears it", async () => {
+  const first = {
+    id: "c791df95-16f3-4f66-97a3-2d59259febeb",
+    title: "North",
+    slugId: "n",
+    spaceSlug: "sales",
+  };
+  const second = {
+    id: "e9559154-d2a3-486e-b745-447d50566efc",
+    title: "East",
+    slugId: "e",
+    spaceSlug: "sales",
+  };
+  const linkedRecords = { [first.id]: first, [second.id]: second };
+  let links = [first.id];
+  api.list.mockResolvedValue({
+    pages: [
+      { items: [{ id: "r", slugId: "r", title: "Deal", canEdit: true }] },
+    ],
+  });
+  api.properties.mockImplementation(async () => ({
+    properties: [
+      { ...relation, settings: { ...relation.settings, relationLimit: 1 } },
+    ],
+    linkedRecords,
+    cells: [{ recordId: "r", propertyId: relation.id, value: links }],
+  }));
+  api.post.mockImplementation(async (path, body) => {
+    if (path === "/team-databases/model-records")
+      return { data: { records: [first, second] } };
+    links = body.value;
+  });
+  openDatabase();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Accounts · Deal" }),
+  );
+  const search = screen.getByPlaceholderText("Search records");
+  fireEvent.change(search, { target: { value: "east" } });
+  fireEvent.click(await screen.findByRole("option", { name: second.title }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await screen.findByRole("link", { name: second.title });
+  expect(links).toEqual([second.id]);
+  expect(screen.queryByRole("link", { name: first.title })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Accounts · Deal" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith(
+      "/team-databases/set-cell",
+      expect.objectContaining({ previous: [second.id], value: null }),
+    ),
+  );
+  expect(screen.queryByRole("link", { name: second.title })).toBeNull();
+});
+
+it("keeps a named grid's filter separate and shows the same wiki records in both views", async () => {
+  api.list.mockResolvedValue({
+    pages: [
+      {
+        items: [
+          { id: "a", slugId: "a", title: "City grant" },
+          { id: "b", slugId: "b", title: "Seed grant" },
+        ],
+      },
+    ],
+  });
+  openDatabase();
+  fireEvent.click(await screen.findByRole("button", { name: "Add view" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Add view" }));
+  fireEvent.change(dialog.getByRole("textbox", { name: /View name/ }), {
+    target: { value: "City funding" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Create view" }));
+  expect(
+    (await screen.findByRole("button", { name: "City funding" })).getAttribute(
+      "aria-pressed",
+    ),
+  ).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+  const filter = within(await screen.findByRole("dialog", { name: "Filter" }));
+  fireEvent.change(filter.getByRole("textbox"), { target: { value: "City" } });
+  fireEvent.click(filter.getByRole("button", { name: "Apply" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("link", { name: "Seed grant" })).toBeNull(),
+  );
+  const grant = screen
+    .getByRole("link", { name: "City grant" })
+    .getAttribute("href");
+  fireEvent.click(screen.getByRole("button", { name: "Table" }));
+  expect(await screen.findByRole("link", { name: "Seed grant" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "City funding" }));
+  expect(screen.queryByRole("link", { name: "Seed grant" })).toBeNull();
+  expect(
+    screen.getByRole("link", { name: "City grant" }).getAttribute("href"),
+  ).toBe(grant);
+  expect(api.create).not.toHaveBeenCalled();
+});
+
+it("searches column types from the heading and creates an inline draft from the grid footer", async () => {
+  api.list.mockResolvedValue({ pages: [{ items: [] }] });
+  openDatabase();
+  fireEvent.click(await screen.findByRole("button", { name: "Add column" }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Add column" }),
+  );
+  fireEvent.change(dialog.getByLabelText("Search field types"), {
+    target: { value: "roll" },
+  });
+  expect(dialog.getByRole("button", { name: "Rollup" })).toBeTruthy();
+  expect(dialog.queryByRole("button", { name: "Number" })).toBeNull();
+  fireEvent.keyDown(dialog.getByLabelText("Search field types"), {
+    key: "Escape",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "New record" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Record title" }), {
+    target: { value: "Grant" },
+  });
+  fireEvent.click(screen.getByRole("columnheader", { name: "Row number" }));
+  await waitFor(() =>
+    expect(api.create).toHaveBeenCalledWith({
+      spaceId: "space",
+      parentPageId: "parent",
+      title: "Grant",
+    }),
+  );
+  expect(screen.queryByRole("textbox", { name: "Record title" })).toBeNull();
 });

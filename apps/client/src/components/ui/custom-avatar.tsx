@@ -4,6 +4,7 @@ import { getAvatarUrl } from "@/lib/config.ts";
 import { AvatarIconType } from "@/features/attachments/types/attachment.types.ts";
 
 interface CustomAvatarProps {
+  children?: React.ReactNode;
   avatarUrl?: string;
   name: string;
   color?: string;

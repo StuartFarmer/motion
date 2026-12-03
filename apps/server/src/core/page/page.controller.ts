@@ -417,6 +417,7 @@ export class PageController {
 
     return this.pageRepo.findById(pageIdDto.pageId, {
       includeHasChildren: true,
+      includeTableKind: true,
     });
   }
 

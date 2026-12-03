@@ -456,7 +456,38 @@ export interface SiemDestinations {
   workspaceId: string;
 }
 
+export interface Projects {
+  id: Generated<string>;
+  workspaceId: string;
+  name: string;
+  description: string | null;
+  icon: string | null;
+  createdAt: Generated<Timestamp>;
+}
+
+export interface ProjectMembers {
+  projectId: string;
+  userId: string;
+  role: 'reader' | 'writer' | 'admin';
+}
+
+export interface SpaceAccessOverrides {
+  spaceId: string;
+  userId: string;
+  role: 'none' | 'reader' | 'writer' | 'admin';
+}
+
+export interface EffectiveSpaceMembers {
+  spaceId: string;
+  userId: string;
+  role: 'reader' | 'writer' | 'admin';
+  scoped: boolean;
+}
+
 export interface Spaces {
+  projectId: string | null;
+  inheritProjectAccess: Generated<boolean>;
+  icon: string | null;
   archivedAt: Timestamp | null;
   archivedById: string | null;
   createdAt: Generated<Timestamp>;
@@ -490,6 +521,7 @@ export interface UserMfa {
 }
 
 export interface Users {
+  isSpaceGuest: Generated<boolean>;
   avatarUrl: string | null;
   createdAt: Generated<Timestamp>;
   deactivatedAt: Timestamp | null;
@@ -524,6 +556,9 @@ export interface UserTokens {
 }
 
 export interface WorkspaceInvitations {
+  projectId: string | null;
+  spaceId: string | null;
+  accessRole: 'reader' | 'writer' | null;
   createdAt: Generated<Timestamp>;
   email: string | null;
   expiresAt: Timestamp;
@@ -538,6 +573,7 @@ export interface WorkspaceInvitations {
 }
 
 export interface Workspaces {
+  projectOwnerId: string | null;
   auditRetentionDays: Generated<number>;
   trashRetentionDays: Generated<number>;
   billingEmail: string | null;
@@ -886,6 +922,10 @@ export interface DB {
   pageVerifications: PageVerifications;
   pageVerifiers: PageVerifiers;
   pages: Pages;
+  projects: Projects;
+  projectMembers: ProjectMembers;
+  spaceAccessOverrides: SpaceAccessOverrides;
+  effectiveSpaceMembers: EffectiveSpaceMembers;
   publicSpaces: PublicSpaces;
   scimTokens: ScimTokens;
   shares: Shares;

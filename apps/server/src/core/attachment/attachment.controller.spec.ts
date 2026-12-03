@@ -1428,3 +1428,13 @@ describe('AttachmentController public files', () => {
     expect(sendFileResponse).not.toHaveBeenCalled();
   });
 });
+
+it('rejects workspace template attachments for a space guest', async () => {
+  const controller: AttachmentController = Object.assign(Object.create(AttachmentController.prototype), {
+    attachmentRepo: { findById: async () => ({ workspaceId: WORKSPACE.id, templateId: 'template' }) },
+    sendFileResponse: async () => 'sent',
+    templateRepo: { findById: async () => ({ id: 'template', spaceId: null }) },
+  });
+  await expect(controller.getFile({} as any, {} as any, { ...USER, isSpaceGuest: true } as any,
+    WORKSPACE as any, ATTACHMENT_ID)).rejects.toBeInstanceOf(NotFoundException);
+});

@@ -45,22 +45,26 @@ describe('PageController getSidebarPages', () => {
     return { controller, pageService };
   }
 
-  it('lists children by page id when given a slug', async () => {
-    const { controller, pageService } = makeController();
-    const pagination = { limit: 50 };
+  it.each([undefined, PARENT_ID])(
+    'lists children by page slug and forwards the optional block ID %s',
+    async (blockId) => {
+      const { controller, pageService } = makeController();
+      const pagination = { limit: 50 };
 
-    await controller.getSidebarPages(
-      { pageId: PARENT_SLUG } as SidebarPageDto,
-      pagination as any,
-      { id: USER_ID } as any,
-    );
+      await controller.getSidebarPages(
+        { pageId: PARENT_SLUG, blockId } as SidebarPageDto,
+        pagination as any,
+        { id: USER_ID } as any,
+      );
 
-    expect(pageService.getSidebarPages).toHaveBeenCalledWith(
-      SPACE_ID,
-      pagination,
-      PARENT_ID,
-      USER_ID,
-      true,
-    );
-  });
+      expect(pageService.getSidebarPages).toHaveBeenCalledWith(
+        SPACE_ID,
+        pagination,
+        PARENT_ID,
+        USER_ID,
+        true,
+        blockId,
+      );
+    },
+  );
 });
