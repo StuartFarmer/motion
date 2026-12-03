@@ -35,6 +35,18 @@ export interface TitleEditorProps {
   isBase?: boolean;
 }
 
+function titleDocument(title: string) {
+  return {
+    type: "doc",
+    content: [
+      {
+        type: "heading",
+        content: title ? [{ type: "text", text: title }] : [],
+      },
+    ],
+  };
+}
+
 export function TitleEditor({
   pageId,
   slugId,
@@ -94,7 +106,7 @@ export function TitleEditor({
       saveTitle(editor, editor.getText());
     },
     editable: canEditTitle,
-    content: title,
+    content: titleDocument(title),
     textDirection: "auto",
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
@@ -137,7 +149,9 @@ export function TitleEditor({
       !titleEditor.isDestroyed &&
       title !== titleEditor.getText()
     ) {
-      titleEditor.commands.setContent(title, { emitUpdate: false });
+      titleEditor.commands.setContent(titleDocument(title), {
+        emitUpdate: false,
+      });
     }
   }, [pageId, title, titleEditor]);
 

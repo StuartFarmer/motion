@@ -122,21 +122,21 @@ it("uses Enter to move text across blocks and keeps the ordinary Enter at a care
 
 it("titles the child from the first line of a selected heading and keeps the full content", async () => {
   const createLinkedPage = setup(
-    "<h3>Green <em>tea</em><br>Guide</h3><p>Details</p>",
+    "<h3>Using <code>&lt;span&gt;</code><br>Guide</h3><p>Details</p>",
   );
   editor.commands.selectAll();
   const content = editor.getJSON();
-  create.mockResolvedValue({ ...page, title: "Green tea" });
+  create.mockResolvedValue({ ...page, title: "Using <span>" });
   await createLinkedPage();
   expect(create).toHaveBeenCalledWith("parent", {
-    title: "Green tea",
+    title: "Using <span>",
     content,
   });
   expect(editor.getJSON().content[0].content[0]).toMatchObject({
     type: "mention",
-    attrs: { label: "Green tea" },
+    attrs: { label: "Using <span>" },
   });
-  expect(navigate).toHaveBeenCalledWith("/s/team/p/green-tea-abc123", {
+  expect(navigate).toHaveBeenCalledWith("/s/team/p/using-span-abc123", {
     state: { focusPageTitle: "child" },
   });
 });
