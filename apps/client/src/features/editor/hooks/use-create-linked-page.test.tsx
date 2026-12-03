@@ -103,6 +103,7 @@ it("uses Enter to move text across blocks and keeps the ordinary Enter at a care
   editor.commands.setTextSelection({ from: 3, to: 11 });
   editor.commands.keyboardShortcut("Enter");
   await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+  expect(create.mock.calls[0][1].title).toBe("rst");
   expect(create.mock.calls[0][1].content.content).toMatchObject([
     { type: "heading", attrs: { level: 2 }, content: [{ text: "rst" }] },
     { type: "paragraph", content: [{ text: "Sec" }] },
@@ -118,6 +119,39 @@ it("uses Enter to move text across blocks and keeps the ordinary Enter at a care
   expect(create).toHaveBeenCalledTimes(1);
   expect(editor.state.doc.childCount).toBe(blockCount + 1);
 });
+
+it("titles the child from the first line of a selected heading and keeps the full content", async () => {
+  const createLinkedPage = setup(
+    "<h3>Green <em>tea</em><br>Guide</h3><p>Details</p>",
+  );
+  editor.commands.selectAll();
+  const content = editor.getJSON();
+  create.mockResolvedValue({ ...page, title: "Green tea" });
+  await createLinkedPage();
+  expect(create).toHaveBeenCalledWith("parent", {
+    title: "Green tea",
+    content,
+  });
+  expect(editor.getJSON().content[0].content[0]).toMatchObject({
+    type: "mention",
+    attrs: { label: "Green tea" },
+  });
+  expect(navigate).toHaveBeenCalledWith("/s/team/p/green-tea-abc123", {
+    state: { focusPageTitle: "child" },
+  });
+});
+
+it.each(["<p>Intro</p>", "<h2></h2>"])(
+  "leaves the child untitled when %s precedes a heading",
+  async (firstBlock) => {
+    const createLinkedPage = setup(firstBlock + "<h2>Later heading</h2>");
+    editor.commands.selectAll();
+    const content = editor.getJSON();
+    create.mockResolvedValue(page);
+    await createLinkedPage();
+    expect(create).toHaveBeenCalledWith("parent", { content });
+  },
+);
 
 it("tracks the selected words across a remote collaborative edit", async () => {
   const local = new Y.Doc();

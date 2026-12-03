@@ -1,6 +1,8 @@
 import { useContext, useLayoutEffect, useRef } from "react";
 import {
   Extension,
+  getText,
+  getTextSerializersFromSchema,
   type Editor,
   type EditorEvents,
   type Range,
@@ -131,8 +133,18 @@ export function useCreateLinkedPage(
       pending.current = true;
       editor.on("transaction", trackRange);
       try {
+        const firstBlock = content?.firstChild;
+        const title =
+          firstBlock?.type.name === "heading"
+            ? getText(firstBlock, {
+                textSerializers: getTextSerializersFromSchema(editor.schema),
+              })
+                .split("\n", 1)[0]
+                .trim()
+            : undefined;
         const page = await createPage(pageId, {
           content: content?.toJSON(),
+          ...(title && { title }),
         }).catch(() => null);
         if (!page || editor.isDestroyed) return;
         const from = start.position;
