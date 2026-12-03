@@ -169,14 +169,15 @@ it("clears project and space selection on Home and can open a project again", as
     </Routes>,
     "/projects/p",
   );
-  const trigger = await screen.findByRole("button", { name: "Switch project" });
-  expect(trigger.textContent).toBe("Atlas");
+  expect(
+    (await screen.findByRole("button", { name: "Switch project" })).textContent,
+  ).toBe("Atlas");
   fireEvent.click(screen.getByRole("link", { name: "Home" }));
-  expect(trigger.textContent).toBe("Projects");
+  expect(screen.queryByRole("button", { name: "Switch project" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Switch space" })).toBeNull();
   fireEvent.click(screen.getByRole("link", { name: "Favorites" }));
+  const trigger = await screen.findByRole("button", { name: "Switch project" });
   expect(trigger.textContent).toBe("Projects");
-  fireEvent.click(screen.getByRole("link", { name: "Home" }));
   fireEvent.click(trigger);
   await screen.findByRole("menuitem", { name: "Studio" });
   expect(screen.queryByRole("menuitem", { name: "Design" })).toBeNull();
@@ -511,10 +512,10 @@ it("lets the deployment owner create and switch to the first project", async () 
   });
   show(
     <Routes>
-      <Route path="/home" element={<ProjectNavigation />} />
+      <Route path="/spaces" element={<ProjectNavigation />} />
       <Route path="/projects/:projectId" element={<ProjectNavigation />} />
     </Routes>,
-    "/home",
+    "/spaces",
   );
   fireEvent.click(
     await screen.findByRole("button", { name: "Switch project" }),

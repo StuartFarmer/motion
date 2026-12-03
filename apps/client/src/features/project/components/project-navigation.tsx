@@ -67,9 +67,7 @@ export function ProjectNavigation({
   const projectId = currentSpace
     ? currentSpace.projectId
     : (routeProjectId ?? lastProjectId);
-  const project = isHome
-    ? undefined
-    : projects.data?.find((item) => item.id === projectId);
+  const project = projects.data?.find((item) => item.id === projectId);
   const isSpaceMenu = scope === "space";
   const listWorkspaceSpaces = isSpaceMenu && !!currentSpace;
   const workspaceSpaces = useActiveSpacesInfiniteQuery(
@@ -87,6 +85,8 @@ export function ProjectNavigation({
     else if (project?.id) setLastProjectId(project.id);
     setDialog(null);
   }, [isHome, project?.id, currentSpace?.id, setLastProjectId]);
+  if (isHome) return null;
+
   const canInvite = isSpaceMenu ? space?.role === "admin" : project?.canManage;
   const openSettings = isSpaceMenu
     ? space && onSpaceSettings
