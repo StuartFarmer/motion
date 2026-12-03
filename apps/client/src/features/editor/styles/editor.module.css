@@ -14,11 +14,27 @@
 }
 
 .tablePage {
+    --table-page-gutter: var(--mantine-spacing-md);
+    padding: 0;
+    margin: calc(var(--page-header-height) - var(--app-shell-padding, 0px)) calc(-1 * var(--app-shell-padding, 0px)) 0;
+
+    :global(.ProseMirror) {
+        padding-inline: var(--table-page-gutter);
+    }
+
+    :global(.node-subpages):has([data-full-page]) {
+        margin-inline: calc(-1 * var(--table-page-gutter));
+    }
+
+    :global(.node-subpages):has([data-full-page]) + :global(p.is-empty:last-child)::before {
+        content: none;
+    }
+
     .titleArea {
         display: flex;
         align-items: center;
         padding-right: var(--mantine-spacing-md);
-        margin-bottom: var(--mantine-spacing-xs);
+        min-height: 2.5rem;
     }
 
     .titleArea :global(.page-title) {
@@ -28,7 +44,7 @@
 
     .titleArea :global(.ProseMirror h1),
     .loadingTitle {
-        font-size: 1.625rem;
+        font-size: var(--mantine-font-size-md);
         margin-bottom: 0;
     }
 }

@@ -4,4 +4,5 @@ import { createContext } from "react";
 export const PagesByLabelContext = createContext<{
   pageId?: string;
   spaceId?: string | null;
+  tableWorkspace?: boolean;
 } | null>(null);

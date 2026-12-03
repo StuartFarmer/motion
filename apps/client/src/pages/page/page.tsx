@@ -191,7 +191,7 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
 
   return (
     page && (
-      <PagesByLabelContext.Provider value={{ pageId: page.id, spaceId: page.spaceId }}>
+      <PagesByLabelContext.Provider value={{ pageId: page.id, spaceId: page.spaceId, tableWorkspace: layout.isTablePage }}>
         <div>
           {toolbar}
           <DocumentTitle
