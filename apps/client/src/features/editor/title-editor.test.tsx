@@ -56,3 +56,30 @@ it("saves the final title on navigation even when it matches the initial title",
     "Original",
   ]);
 });
+
+it("focuses the extracted page title as soon as editing is available", async () => {
+  const tree = (editable: boolean) => (
+    <MemoryRouter
+      initialEntries={[
+        { pathname: "/s/team/p/slug", state: { focusPageTitle: "child" } },
+      ]}
+    >
+      <TitleEditor
+        pageId="child"
+        slugId="slug"
+        spaceSlug="team"
+        title=""
+        editable={editable}
+      />
+    </MemoryRouter>
+  );
+  const { getByLabelText, rerender } = render(tree(false));
+  const previouslyFocused = document.body.appendChild(
+    document.createElement("button"),
+  );
+  previouslyFocused.focus();
+  const title = getByLabelText("Page title");
+  rerender(tree(true));
+  await waitFor(() => expect(document.activeElement).toBe(title));
+  previouslyFocused.remove();
+});

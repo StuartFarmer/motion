@@ -16,7 +16,7 @@ import {
 import clsx from "clsx";
 import classes from "./bubble-menu.module.css";
 import { ActionIcon, Button, rem, Tooltip } from "@mantine/core";
-import { selectionPageTitle } from "../../hooks/use-create-linked-page";
+import { selectedPageContent } from "../../hooks/use-create-linked-page";
 import { ColorSelector } from "./color-selector";
 import { NodeSelector } from "./node-selector";
 import { TextAlignmentSelector } from "./text-alignment-selector";
@@ -95,7 +95,7 @@ export const EditorBubbleMenu: FC<EditorBubbleMenuProps> = (props) => {
         isUnderline: ctx.editor.isActive("underline"),
         isStrike: ctx.editor.isActive("strike"),
         isCode: ctx.editor.isActive("code"),
-        canCreatePage: !templateMode && !!selectionPageTitle(ctx.editor),
+        canCreatePage: !templateMode && !!selectedPageContent(ctx.editor),
         canEditPlaceholder:
           templateMode &&
           !ctx.editor.state.selection.empty &&
@@ -271,11 +271,15 @@ export const EditorBubbleMenu: FC<EditorBubbleMenuProps> = (props) => {
         )}
 
         {!templateMode && (
-          <Tooltip label={t("Create page")} withArrow withinPortal={false}>
+          <Tooltip
+            label={t("Move selection to new page")}
+            withArrow
+            withinPortal={false}
+          >
             <ActionIcon
               variant="default"
               size="lg"
-              aria-label={t("Create page")}
+              aria-label={t("Move selection to new page")}
               style={{ border: "none" }}
               disabled={!editorState?.canCreatePage}
               onMouseDown={(event) => event.preventDefault()}

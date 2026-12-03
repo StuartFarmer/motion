@@ -1,5 +1,5 @@
 import "@/features/editor/styles/index.css";
-import React, { useEffect, useLayoutEffect } from "react";
+import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { type Editor, EditorContent, useEditor } from "@tiptap/react";
 import { Document } from "@tiptap/extension-document";
 import { Heading } from "@tiptap/extension-heading";
@@ -17,7 +17,7 @@ import { useAtom } from "jotai";
 import { usePublishPageTitle } from "@/features/page/hooks/use-publish-page-title";
 import { History } from "@tiptap/extension-history";
 import { buildPageUrl } from "@/features/page/page.utils.ts";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import EmojiCommand from "@/features/editor/extensions/emoji-command.ts";
 import { PageEditMode } from "@/features/user/types/user.types.ts";
@@ -50,6 +50,8 @@ export function TitleEditor({
   const [, setTitleEditor] = useAtom(titleEditorAtom);
   const publishTitle = usePublishPageTitle();
   const navigate = useNavigate();
+  const route = useLocation();
+  const focusOnCreate = useRef(route.state?.focusPageTitle === pageId);
   // bases have no edit mode toggle, so a verification must not lock their title
   const { editMode, isCheckingLock } = usePageEditMode(isBase ? undefined : pageId);
   const canEditTitle = editable && !isCheckingLock && editMode === PageEditMode.Edit;
@@ -155,8 +157,13 @@ export function TitleEditor({
   }, [titleEditor]);
 
   useLayoutEffect(() => {
-    if (titleEditor && !titleEditor.isDestroyed && titleEditor.isEditable !== canEditTitle) {
+    if (!titleEditor || titleEditor.isDestroyed) return;
+    if (titleEditor.isEditable !== canEditTitle) {
       titleEditor.setEditable(canEditTitle, false);
+    }
+    if (canEditTitle && focusOnCreate.current) {
+      focusOnCreate.current = false;
+      titleEditor.commands.focus("end", { scrollIntoView: false });
     }
   }, [titleEditor, canEditTitle]);
 
