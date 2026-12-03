@@ -22,9 +22,8 @@ import {
 } from "@tabler/icons-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { atom, useAtom, useAtomValue } from "jotai";
+import { atom, useAtom, useSetAtom } from "jotai";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
-import { useToggleSidebar } from "@/components/layouts/global/hooks/hooks/use-toggle-sidebar";
 import useUserRole from "@/hooks/use-user-role";
 import { formatMemberCount } from "@/lib";
 import useAuth from "@/features/auth/hooks/use-auth";
@@ -60,13 +59,13 @@ export function ProjectNavigation({
   const [lastProjectId, setLastProjectId] = useAtom(activeProjectId);
   const { logout } = useAuth();
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const mobileOpened = useAtomValue(mobileSidebarAtom);
-  const toggleMobile = useToggleSidebar(mobileSidebarAtom);
-  const projectId =
-    currentSpace?.projectId ?? params.get("project") ?? lastProjectId;
+  const setMobileOpened = useSetAtom(mobileSidebarAtom);
+  const projectId = currentSpace
+    ? currentSpace.projectId
+    : (params.get("project") ?? lastProjectId);
   const project =
     projects.data?.find((item) => item.id === projectId) ??
-    (!currentSpace?.projectId ? projects.data?.[0] : undefined);
+    (currentSpace ? undefined : projects.data?.[0]);
   const isSpaceMenu = scope === "space";
   const space = isSpaceMenu
     ? project?.spaces.find((item) => item.id === currentSpace?.id)
@@ -85,6 +84,7 @@ export function ProjectNavigation({
 
   function viewProject(id: string) {
     setDialog(null);
+    setMobileOpened(false);
     navigate("/home?project=" + encodeURIComponent(id));
   }
 
@@ -95,7 +95,10 @@ export function ProjectNavigation({
       </Alert>
     );
   }
-  if (projects.isPending || (!project && (isSpaceMenu || !canCreateProjects)))
+  if (
+    projects.isPending ||
+    (isSpaceMenu ? !project : !projects.data.length && !canCreateProjects)
+  )
     return null;
 
   const icon = isSpaceMenu ? (
@@ -194,9 +197,7 @@ export function ProjectNavigation({
                         )}
                       </Group>
                     }
-                    onClick={() => {
-                      if (mobileOpened) toggleMobile();
-                    }}
+                    onClick={() => setMobileOpened(false)}
                   >
                     {item.name}
                   </Menu.Item>

@@ -8,7 +8,9 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { createStore, Provider } from "jotai";
+import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { ProjectAccess } from "./project-access";
 import { ProjectNavigation } from "./project-navigation";
@@ -281,6 +283,43 @@ it("keeps settings and invitations scoped to the current project on a space rout
       accessRole: "reader",
     }),
   );
+});
+
+it("keeps personal spaces outside any project until a project is selected", async () => {
+  post.mockResolvedValue({
+    data: { projects: [{ ...project, canManage: true }] },
+  });
+  const store = createStore();
+  store.set(mobileSidebarAtom, true);
+  show(
+    <Provider store={store}>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <ProjectNavigation
+              currentSpace={{ id: "personal", projectId: null }}
+            />
+          }
+        />
+        <Route path="/home" element={<ProjectNavigation />} />
+      </Routes>
+    </Provider>,
+  );
+  const trigger = await screen.findByRole("button", { name: "Switch project" });
+  expect(trigger.textContent).toBe("Projects");
+  fireEvent.click(trigger);
+  const option = await screen.findByRole("menuitem", { name: project.name });
+  expect(option.hasAttribute("aria-current")).toBe(false);
+  expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Invite members" })).toBeNull();
+  fireEvent.click(option);
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Switch project" }).textContent,
+    ).toBe(project.name),
+  );
+  expect(store.get(mobileSidebarAtom)).toBe(false);
 });
 
 it("lets the deployment owner create and switch to the first project", async () => {
