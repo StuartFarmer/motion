@@ -1,7 +1,7 @@
 import { act, render, waitFor } from "@testing-library/react";
 import { type Editor } from "@tiptap/core";
 import { MemoryRouter } from "react-router-dom";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { TitleEditor } from "./title-editor";
 
 const { save } = vi.hoisted(() => ({ save: vi.fn() }));
@@ -23,9 +23,8 @@ vi.mock("@/features/editor/extensions/emoji-command.ts", async () => {
   return { default: Extension.create({ name: "emojiCommand" }) };
 });
 
-it("saves the final title on navigation even when it matches the initial title", async () => {
-  save.mockImplementation(async ({ title }) => ({ id: "page-a", title }));
-  const page = (title: string) => (
+function page(title: string) {
+  return (
     <MemoryRouter>
       <TitleEditor
         pageId="page-a"
@@ -36,6 +35,14 @@ it("saves the final title on navigation even when it matches the initial title",
       />
     </MemoryRouter>
   );
+}
+
+beforeEach(() => {
+  save.mockClear();
+  save.mockImplementation(async ({ title }) => ({ id: "page-a", title }));
+});
+
+it("saves the final title on navigation even when it matches the initial title", async () => {
   const { container, rerender, unmount } = render(page("Original"));
   const element = container.querySelector(
     '[aria-label="Page title"]',
@@ -55,6 +62,29 @@ it("saves the final title on navigation even when it matches the initial title",
     "Renamed",
     "Original",
   ]);
+});
+
+it("opens and refreshes a plain text title literally, including an empty title", () => {
+  const { getByLabelText, rerender, unmount } = render(page("Using <span>"));
+  const title = getByLabelText("Page title") as HTMLElement & {
+    editor: Editor;
+  };
+  expect(title.textContent).toBe("Using <span>");
+  rerender(page(""));
+  expect(title.editor.isEmpty).toBe(true);
+  rerender(page("Using <div> &amp;"));
+  expect(title.textContent).toBe("Using <div> &amp;");
+  act(() => {
+    title.editor.commands.insertContentAt(
+      title.editor.state.doc.content.size - 1,
+      " tags",
+    );
+  });
+  unmount();
+  expect(save).toHaveBeenLastCalledWith({
+    pageId: "page-a",
+    title: "Using <div> &amp; tags",
+  });
 });
 
 it("focuses the extracted page title as soon as editing is available", async () => {
