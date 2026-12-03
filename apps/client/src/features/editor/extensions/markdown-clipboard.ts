@@ -9,6 +9,8 @@ import {
   withoutTemplatePlaceholders,
 } from "@docmost/editor-ext";
 
+import { renderTableEquations } from "../components/table/table-equations";
+
 export const MarkdownClipboard = Extension.create({
   name: "markdownClipboard",
   priority: 101,
@@ -126,11 +128,9 @@ export const MarkdownClipboard = Extension.create({
               }
             }
 
-            if (content !== slice.content) {
-              return new Slice(content, openStart, Math.max(openEnd, 1));
-            }
-
-            return slice;
+            if (content !== slice.content) openEnd = Math.max(openEnd, 1);
+            content = renderTableEquations(content, this.editor.schema);
+            return content === slice.content ? slice : new Slice(content, openStart, openEnd);
           },
         },
       }),

@@ -688,14 +688,23 @@ export function PageDatabase({
                           <PropertyCell
                             pageId={pageId}
                             blockId={blockId}
-                            recordId={record.id}
                             title={record.title}
                             property={property}
                             value={cellValue(record, property)}
                             people={query.data?.people}
                             linkedRecords={query.data?.linkedRecords}
                             editable={editable && record.canEdit}
-                            refresh={refresh}
+                            onCommit={async (next, previous) => {
+                              await setDatabaseCell(
+                                pageId,
+                                blockId,
+                                record.id,
+                                property,
+                                next,
+                                previous,
+                              );
+                              await refresh();
+                            }}
                           />
                         </Table.Td>
                       ))}

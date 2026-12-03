@@ -12,6 +12,7 @@ import {
   visibleModelTables,
   visibleModelTargets,
 } from './database-model';
+import { TeamDatabaseController } from '../team-database.controller';
 import { resolveModelCells } from './database-model-cells';
 
 const json = (value: unknown) => sql`${JSON.stringify(value)}::text::jsonb`;
@@ -246,6 +247,44 @@ const url = process.env.TEAM_DATABASE_TEST_DATABASE_URL;
           ])
           .execute();
         const ids = [beta, alpha, hidden, wrong, trashed, blank];
+        const authorize = jest.fn();
+        const controller = new TeamDatabaseController(
+          db,
+          {
+            findById: async () => ({
+              id: target,
+              workspaceId: user.workspaceId,
+            }),
+          } as any,
+          new PagePermissionRepo(db, null),
+          { validateCanView: authorize } as any,
+        );
+        const inline = {
+          pageId: target,
+          targetPageId: target,
+          targetBlockId: block,
+          ids,
+        };
+        const rollupInline = () =>
+          controller.inlineModelValue(
+            {
+              ...inline,
+              kind: 'rollup',
+              operation: 'sum',
+              targetPropertyId: scalar,
+            },
+            user,
+          );
+        expect((await rollupInline()).value).toBe(4);
+        const choiceLookup = await controller.inlineModelValue(
+          { ...inline, kind: 'lookup', targetPropertyId: choice },
+          user,
+        );
+        expect(choiceLookup.value).toEqual(['Closed won']);
+        expect(Object.keys(choiceLookup.linkedRecords).sort()).toEqual(
+          [alpha, beta, blank].sort(),
+        );
+        expect(authorize).toHaveBeenCalled();
         const records = await visibleModelTargets(
           db,
           user,
@@ -345,6 +384,10 @@ const url = process.env.TEAM_DATABASE_TEST_DATABASE_URL;
           .insertInto('pageAccess')
           .values({ id: restriction, pageId: target })
           .execute();
+        expect(await rollupInline()).toEqual({
+          value: null,
+          linkedRecords: {},
+        });
         const restricted = await read();
         expect(restricted.linkedRecords).toEqual({});
         expect(restricted.cells.map((c) => c.value)).toEqual([0, 0]);

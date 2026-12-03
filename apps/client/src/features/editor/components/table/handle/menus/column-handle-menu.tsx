@@ -18,6 +18,9 @@ import { useTranslation } from "react-i18next";
 import { useTableMoveRowColumn } from "../hooks/use-table-move-row-column";
 import { useTableClear } from "../hooks/use-table-clear";
 import { useTableSort } from "../hooks/use-table-sort";
+import { modals } from "@mantine/modals";
+import { PagesByLabelContext } from "../../../pages-by-label/pages-by-label-context";
+import { InlineColumnSettings } from "../../inline-column-settings";
 import { AlignmentSubmenu } from "./alignment-submenu";
 
 interface ColumnHandleMenuProps {
@@ -35,6 +38,7 @@ export const ColumnHandleMenu = React.memo(function ColumnHandleMenu({
 }: ColumnHandleMenuProps) {
   const { t } = useTranslation();
 
+  const host = React.useContext(PagesByLabelContext);
   const moveLeft = useTableMoveRowColumn(editor, "col", index, "left", tableNode, tablePos);
   const moveRight = useTableMoveRowColumn(editor, "col", index, "right", tableNode, tablePos);
   const clearCol = useTableClear(editor, tableNode, tablePos, {
@@ -76,6 +80,21 @@ export const ColumnHandleMenu = React.memo(function ColumnHandleMenu({
 
   return (
     <>
+      <Menu.Item onClick={() => modals.open({
+        modalId: "inline-column-settings",
+        title: t("Change type"),
+        children: (
+          <InlineColumnSettings
+            editor={editor}
+            table={tableNode}
+            tablePos={tablePos}
+            index={index}
+            pageId={host?.pageId}
+          />
+        ),
+      })}>
+        {t("Change type")}
+      </Menu.Item>
       <Menu.Item
         leftSection={<IconSortAscendingLetters size={16} />}
         onClick={sortAsc.handleSort}

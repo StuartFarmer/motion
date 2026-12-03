@@ -11,6 +11,7 @@ import {
 import {
   Allow,
   ArrayMaxSize,
+  ArrayUnique,
   IsArray,
   IsIn,
   IsBoolean,
@@ -37,6 +38,8 @@ import {
   convertPropertyValue,
   pageTitleProperty,
   propertyKinds,
+  rollupOperations,
+  type RollupOperation,
   type PropertyDefinition,
   type PropertyKind,
   type PropertySettings,
@@ -83,6 +86,17 @@ class ModelTargetDto extends DatabaseDto {
 
 class ModelRecordSearchDto extends ModelTargetDto {
   @IsOptional() @IsString() @MaxLength(200) search?: string;
+}
+
+class InlineModelValueDto extends ModelTargetDto {
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
+  ids: string[];
+  @IsOptional() @IsIn(['lookup', 'rollup']) kind?: 'lookup' | 'rollup';
+  @IsOptional() @IsUUID() targetPropertyId?: string;
+  @IsOptional() @IsIn(rollupOperations) operation?: RollupOperation;
 }
 
 class PropertyDto extends DatabaseDto {
@@ -357,6 +371,61 @@ export class TeamDatabaseController {
         dto.search?.trim() ?? '',
         this.permissions.canUserAccessPageExpression(user.id),
       ),
+    };
+  }
+
+  @Post('inline-model-value')
+  @HttpCode(200)
+  @OAuthScope('read')
+  async inlineModelValue(
+    @Body() dto: InlineModelValueDto,
+    @AuthUser() user: User,
+  ) {
+    await this.authorize(dto.pageId, user, false);
+    const relation: RecordProperty<'relation'> = {
+      id: dto.targetBlockId,
+      name: '',
+      kind: 'relation',
+      revision: 1,
+      options: [],
+      settings: {
+        targetPageId: dto.targetPageId,
+        targetBlockId: dto.targetBlockId,
+      },
+    };
+    const columns: RecordProperty[] = [relation];
+    if (dto.kind) {
+      const field: RecordProperty<'lookup' | 'rollup'> = {
+        id: 'result',
+        name: '',
+        kind: dto.kind,
+        revision: 1,
+        options: [],
+        settings: {
+          relationPropertyId: dto.targetBlockId,
+          ...(dto.operation && { operation: dto.operation }),
+          ...(dto.targetPropertyId && {
+            targetPropertyId: dto.targetPropertyId,
+          }),
+        },
+      };
+      if (!acceptsDefinition(field))
+        throw new BadRequestException('Invalid derived property');
+      columns.push(field);
+    }
+    const { cells, linkedRecords } = await resolveModelCells(
+      this.db,
+      user,
+      this.permissions.canUserAccessPageExpression(user.id),
+      columns,
+      [{ recordId: dto.pageId, propertyId: relation.id, value: dto.ids }],
+    );
+    return {
+      linkedRecords,
+      value:
+        cells.find(
+          (cell) => cell.propertyId === (dto.kind ? 'result' : relation.id),
+        )?.value ?? null,
     };
   }
 
