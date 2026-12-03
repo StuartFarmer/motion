@@ -20,8 +20,7 @@ import {
   IconSettings,
   IconUsers,
 } from "@tabler/icons-react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { Link, useMatch, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { atom, useAtom, useSetAtom } from "jotai";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
@@ -30,11 +29,12 @@ import { formatMemberCount } from "@/lib";
 import useAuth from "@/features/auth/hooks/use-auth";
 import { ScopedInviteForm } from "./scoped-invite";
 import classes from "./project-navigation.module.css";
-import { getSpaceUrl } from "@/lib/config";
+import { getProjectUrl, getSpaceUrl } from "@/lib/config";
+import APP_ROUTE from "@/lib/app-route";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { CreateSpaceForm } from "@/features/space/components/create-space-form";
 import { SpaceAvatar } from "@/features/space/components/space-avatar";
-import { getSpaces } from "@/features/space/services/space-service";
+import { useActiveSpacesInfiniteQuery } from "@/features/space/queries/space-query";
 import { ProjectAccess } from "./project-access";
 import { CreateProjectForm } from "./create-project-form";
 import { useProjects } from "../project-query";
@@ -56,7 +56,8 @@ export function ProjectNavigation({
   const { t } = useTranslation();
   const { canCreateProjects } = useUserRole();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
+  const isHome = !!useMatch(APP_ROUTE.HOME);
+  const { projectId: routeProjectId } = useParams();
   const projects = useProjects();
   const [lastProjectId, setLastProjectId] = useAtom(activeProjectId);
   const { logout } = useAuth();
@@ -65,20 +66,15 @@ export function ProjectNavigation({
   const setMobileOpened = useSetAtom(mobileSidebarAtom);
   const projectId = currentSpace
     ? currentSpace.projectId
-    : (params.get("project") ?? lastProjectId);
-  const project =
-    projects.data?.find((item) => item.id === projectId) ??
-    (currentSpace ? undefined : projects.data?.[0]);
+    : (routeProjectId ?? lastProjectId);
+  const project = isHome
+    ? undefined
+    : projects.data?.find((item) => item.id === projectId);
   const isSpaceMenu = scope === "space";
   const listWorkspaceSpaces = isSpaceMenu && !!currentSpace;
-  const workspaceSpaces = useInfiniteQuery({
-    queryKey: ["spaces", "header"],
-    enabled: opened && listWorkspaceSpaces,
-    queryFn: ({ pageParam }) =>
-      getSpaces({ status: "active", limit: 50, cursor: pageParam }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.meta.nextCursor ?? undefined,
-  });
+  const workspaceSpaces = useActiveSpacesInfiniteQuery(
+    opened && listWorkspaceSpaces,
+  );
   const destinations =
     listWorkspaceSpaces && workspaceSpaces.data
       ? workspaceSpaces.data.pages.flatMap((page) => page.items)
@@ -87,9 +83,10 @@ export function ProjectNavigation({
     ? project?.spaces.find((item) => item.id === currentSpace?.id)
     : undefined;
   useEffect(() => {
-    if (project?.id) setLastProjectId(project.id);
+    if (isHome) setLastProjectId("");
+    else if (project?.id) setLastProjectId(project.id);
     setDialog(null);
-  }, [project?.id, currentSpace?.id, setLastProjectId]);
+  }, [isHome, project?.id, currentSpace?.id, setLastProjectId]);
   const canInvite = isSpaceMenu ? space?.role === "admin" : project?.canManage;
   const openSettings = isSpaceMenu
     ? space && onSpaceSettings
@@ -101,7 +98,7 @@ export function ProjectNavigation({
   function viewProject(id: string) {
     setDialog(null);
     setMobileOpened(false);
-    navigate("/home?project=" + encodeURIComponent(id));
+    navigate(getProjectUrl(id));
   }
 
   if (projects.isError) {

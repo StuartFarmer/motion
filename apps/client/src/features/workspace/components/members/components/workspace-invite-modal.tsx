@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Button, Modal, NativeSelect, Stack, Text } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import useUserRole from "@/hooks/use-user-role";
 import { ScopedInviteForm } from "@/features/project/components/scoped-invite";
 import { useProjects } from "@/features/project/project-query";
@@ -16,7 +16,7 @@ export default function WorkspaceInviteModal({ renderTrigger }: Props) {
   const { t } = useTranslation();
   const { isAdmin } = useUserRole();
   const { data: projects } = useProjects();
-  const [params] = useSearchParams();
+  const { projectId } = useParams();
   const [opened, { open, close }] = useDisclosure(false);
   const [destination, setDestination] = useState("");
   const destinations = (projects ?? []).flatMap((project) => {
@@ -46,7 +46,7 @@ export default function WorkspaceInviteModal({ renderTrigger }: Props) {
       : spaces;
   });
   const preferred =
-    destinations.find((item) => item.project.id === params.get("project")) ??
+    destinations.find((item) => item.project.id === projectId) ??
     destinations[0];
   const selected = destination
     ? destinations.find((item) => item.value === destination)

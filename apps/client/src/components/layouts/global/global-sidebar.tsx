@@ -2,14 +2,13 @@ import { useEffect, useState } from "react";
 import { ScrollArea, Text, Divider, UnstyledButton, Tooltip, Badge } from "@mantine/core";
 import {
   IconHome,
-  IconClock,
   IconStar,
   IconLayoutGrid,
   IconSettings,
   IconUserPlus,
   IconTemplate,
 } from "@tabler/icons-react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useMatch } from "react-router-dom";
 import classes from "./global-sidebar.module.css";
 import { useTranslation } from "react-i18next";
 import { useAtom } from "jotai";
@@ -22,7 +21,11 @@ import {
 import {
   prefetchSpace,
   prefetchSpacesPage,
+  useActiveSpacesInfiniteQuery,
 } from "@/features/space/queries/space-query";
+import { SpaceAvatar } from "@/features/space/components/space-avatar";
+import { getApiErrorMessage } from "@/lib/api-error";
+import APP_ROUTE from "@/lib/app-route";
 import { prefetchTemplates } from "@/ee/template/queries/template-query";
 import { getSpaceUrl } from "@/lib/config";
 import WorkspaceInviteModal from "@/features/workspace/components/members/components/workspace-invite-modal";
@@ -36,6 +39,7 @@ import { ProjectNavigation } from "@/features/project/components/project-navigat
 export default function GlobalSidebar() {
   const { t } = useTranslation();
   const location = useLocation();
+  const isHome = useMatch(APP_ROUTE.HOME);
   const [active, setActive] = useState(location.pathname);
   const [mobileSidebarOpened] = useAtom(mobileSidebarAtom);
   const toggleMobileSidebar = useToggleSidebar(mobileSidebarAtom);
@@ -122,6 +126,7 @@ export default function GlobalSidebar() {
           )}
         </div>
 
+        {isHome && <HomeSpaces onNavigate={handleNavClick} />}
         <Divider my="xs" />
         <div className={classes.section}>
           <Text component="h2" className={classes.sectionHeader}>{t("Favorite spaces")}</Text>
@@ -202,5 +207,60 @@ export default function GlobalSidebar() {
       </div>
 
     </div>
+  );
+}
+
+function HomeSpaces({ onNavigate }: { onNavigate: () => void }) {
+  const { t } = useTranslation();
+  const spaces = useActiveSpacesInfiniteQuery();
+  const items = spaces.data?.pages.flatMap((page) => page.items) ?? [];
+
+  return (
+    <>
+      <Divider my="xs" />
+      <section className={classes.section} aria-label={t("Spaces you belong to")}>
+        <Text component="h2" className={classes.sectionHeader}>
+          {t("Spaces you belong to")}
+        </Text>
+        {items.map((space) => (
+          <Link
+            key={space.id}
+            className={classes.spaceItem}
+            to={getSpaceUrl(space.slug)}
+            onClick={onNavigate}
+            onMouseEnter={() => prefetchSpace(space.slug, space.id)}
+          >
+            <SpaceAvatar {...space} />
+            <Text size="sm" fw={500} lineClamp={1}>
+              {space.name}
+            </Text>
+          </Link>
+        ))}
+        {spaces.isSuccess && items.length === 0 && (
+          <Text size="xs" c="dimmed" pl="xs">
+            {t("No spaces yet")}
+          </Text>
+        )}
+        {spaces.isPending && (
+          <Text size="xs" c="dimmed" pl="xs">
+            {t("Loading…")}
+          </Text>
+        )}
+        {spaces.isError && (
+          <Text role="alert" size="xs" c="red" pl="xs">
+            {getApiErrorMessage(spaces.error, t("Something went wrong"))}
+          </Text>
+        )}
+        {spaces.hasNextPage && (
+          <UnstyledButton
+            className={classes.spaceItem}
+            disabled={spaces.isFetchingNextPage}
+            onClick={() => spaces.fetchNextPage()}
+          >
+            {t("Load more")}
+          </UnstyledButton>
+        )}
+      </section>
+    </>
   );
 }

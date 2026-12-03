@@ -11,30 +11,28 @@ import {
 } from "@mantine/core";
 import HomeTabs from "@/features/home/components/home-tabs";
 import HomeAiPrompt from "@/features/home/components/home-ai-prompt";
-import SpaceCarousel from "@/features/space/components/space-carousel.tsx";
 import { useTranslation } from "react-i18next";
 import { DocumentTitle } from "@/components/ui/document-title.tsx";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { SpaceAvatar } from "@/features/space/components/space-avatar";
 import { useProjects } from "@/features/project/project-query";
 import CreateSpaceModal from "@/features/space/components/create-space-modal";
-import { getSpaceUrl } from "@/lib/config";
+import { getProjectUrl, getSpaceUrl } from "@/lib/config";
 
 export default function Home() {
   const { t } = useTranslation();
   const [params] = useSearchParams();
-  const projectId = params.get("project");
+  const { projectId } = useParams();
   if (projectId) return <ProjectHome projectId={projectId} />;
+  const legacyProjectId = params.get("project");
+  if (legacyProjectId)
+    return <Navigate to={getProjectUrl(legacyProjectId)} replace />;
 
   return (
     <>
       <DocumentTitle title={t("Home")} />
       <Container size={"900"} pt="xl">
         <HomeAiPrompt />
-
-        <Space h="xl" />
-
-        <SpaceCarousel />
 
         <Space h="xl" />
 

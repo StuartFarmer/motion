@@ -25,7 +25,7 @@ import useCurrentUser from "@/features/user/hooks/use-current-user";
 import { useTranslation } from "react-i18next";
 import SsoLogin from "@/ee/components/sso-login";
 import APP_ROUTE from "@/lib/app-route";
-import { getSpaceUrl } from "@/lib/config";
+import { getProjectUrl, getSpaceUrl } from "@/lib/config";
 import { AuthLayout } from "./auth-layout";
 
 export function InviteSignUpForm() {
@@ -46,9 +46,7 @@ export function InviteSignUpForm() {
   const destination = invitation?.spaceSlug
     ? getSpaceUrl(invitation.spaceSlug)
     : invitation?.projectId
-      ? APP_ROUTE.HOME +
-        "?" +
-        new URLSearchParams({ project: invitation.projectId })
+      ? getProjectUrl(invitation.projectId)
       : APP_ROUTE.HOME;
 
   const acceptExisting = useMutation({

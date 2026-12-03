@@ -57,6 +57,17 @@ export function useGetSpacesQuery(
 
 export const SPACES_PAGE_SIZE = 30;
 
+export function useActiveSpacesInfiniteQuery(enabled = true) {
+  return useInfiniteQuery({
+    queryKey: ["spaces", "active", "infinite"],
+    enabled,
+    queryFn: ({ pageParam }) =>
+      getSpaces({ status: "active", limit: 50, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.meta.nextCursor ?? undefined,
+  });
+}
+
 // The spaces page opens on the first page of active spaces, unfiltered.
 export function prefetchSpacesPage() {
   void queryClient.prefetchQuery(
