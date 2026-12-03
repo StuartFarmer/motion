@@ -21,6 +21,7 @@ import {
   IconUsers,
 } from "@tabler/icons-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { atom, useAtom, useSetAtom } from "jotai";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
@@ -33,6 +34,7 @@ import { getSpaceUrl } from "@/lib/config";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { CreateSpaceForm } from "@/features/space/components/create-space-form";
 import { SpaceAvatar } from "@/features/space/components/space-avatar";
+import { getSpaces } from "@/features/space/services/space-service";
 import { ProjectAccess } from "./project-access";
 import { CreateProjectForm } from "./create-project-form";
 import { useProjects } from "../project-query";
@@ -59,6 +61,7 @@ export function ProjectNavigation({
   const [lastProjectId, setLastProjectId] = useAtom(activeProjectId);
   const { logout } = useAuth();
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [opened, setOpened] = useState(false);
   const setMobileOpened = useSetAtom(mobileSidebarAtom);
   const projectId = currentSpace
     ? currentSpace.projectId
@@ -67,6 +70,19 @@ export function ProjectNavigation({
     projects.data?.find((item) => item.id === projectId) ??
     (currentSpace ? undefined : projects.data?.[0]);
   const isSpaceMenu = scope === "space";
+  const listWorkspaceSpaces = isSpaceMenu && !!currentSpace;
+  const workspaceSpaces = useInfiniteQuery({
+    queryKey: ["spaces", "header"],
+    enabled: opened && listWorkspaceSpaces,
+    queryFn: ({ pageParam }) =>
+      getSpaces({ status: "active", limit: 50, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.meta.nextCursor ?? undefined,
+  });
+  const destinations =
+    listWorkspaceSpaces && workspaceSpaces.data
+      ? workspaceSpaces.data.pages.flatMap((page) => page.items)
+      : project?.spaces;
   const space = isSpaceMenu
     ? project?.spaces.find((item) => item.id === currentSpace?.id)
     : undefined;
@@ -113,6 +129,7 @@ export function ProjectNavigation({
   return (
     <Box px={isSpaceMenu ? 0 : 6} pb={isSpaceMenu ? 0 : 4} miw={0}>
       <Menu
+        onChange={setOpened}
         position="bottom-start"
         width={300}
         shadow="md"
@@ -180,7 +197,7 @@ export function ProjectNavigation({
           {isSpaceMenu ? (
             <>
               <ScrollArea.Autosize mah="min(40dvh, 300px)">
-                {project?.spaces.map((item) => (
+                {destinations?.map((item) => (
                   <Menu.Item
                     key={item.id}
                     component={Link}
@@ -202,7 +219,24 @@ export function ProjectNavigation({
                     {item.name}
                   </Menu.Item>
                 ))}
-                {project && !project.spaces.length && (
+                {listWorkspaceSpaces && workspaceSpaces.isError && (
+                  <Menu.Label role="alert">
+                    {getApiErrorMessage(
+                      workspaceSpaces.error,
+                      t("Something went wrong"),
+                    )}
+                  </Menu.Label>
+                )}
+                {listWorkspaceSpaces && workspaceSpaces.hasNextPage && (
+                  <Menu.Item
+                    closeMenuOnClick={false}
+                    disabled={workspaceSpaces.isFetchingNextPage}
+                    onClick={() => workspaceSpaces.fetchNextPage()}
+                  >
+                    {t("Load more")}
+                  </Menu.Item>
+                )}
+                {destinations?.length === 0 && (
                   <Menu.Label>{t("No spaces yet")}</Menu.Label>
                 )}
               </ScrollArea.Autosize>

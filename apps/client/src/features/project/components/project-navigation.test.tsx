@@ -18,6 +18,13 @@ import type { Project } from "../project-query";
 
 const post = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api-client", () => ({ default: { post } }));
+const getSpaces = vi.hoisted(() => vi.fn());
+vi.mock("@/features/space/services/space-service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/features/space/services/space-service")
+  >()),
+  getSpaces,
+}));
 vi.mock("@/main.tsx", async () => ({
   queryClient: new (await import("@tanstack/react-query")).QueryClient(),
 }));
@@ -51,6 +58,19 @@ const project: Project = {
 };
 
 const currentSpace = { ...space, projectId: project.id };
+const research = {
+  ...space,
+  id: "research",
+  name: "Research",
+  slug: "research",
+  projectId: "studio",
+};
+const studio = {
+  ...project,
+  id: research.projectId,
+  name: "Studio",
+  spaces: [research],
+};
 
 beforeAll(() => {
   Object.defineProperty(document, "fonts", {
@@ -78,6 +98,7 @@ beforeEach(() => {
   role.isOwner = false;
   role.canCreateProjects = false;
   vi.resetAllMocks();
+  getSpaces.mockResolvedValue({ items: [currentSpace], meta: {} });
 });
 afterEach(cleanup);
 
@@ -117,20 +138,7 @@ it("shows a space guest their parent project and granted space without managemen
 });
 
 it("switches to another accessible project and lists its spaces", async () => {
-  const research = {
-    ...space,
-    id: "research",
-    slug: "research",
-    name: "Research",
-  };
-  post.mockResolvedValue({
-    data: {
-      projects: [
-        project,
-        { ...project, id: "p2", name: "Studio", spaces: [research] },
-      ],
-    },
-  });
+  post.mockResolvedValue({ data: { projects: [project, studio] } });
   show(
     <>
       <ProjectNavigation />
@@ -151,6 +159,64 @@ it("switches to another accessible project and lists its spaces", async () => {
     ),
   ).toBe("/s/research");
   expect(screen.queryByRole("menuitem", { name: "Design" })).toBeNull();
+});
+
+it("switches between projects and offers unassigned spaces from the workspace list", async () => {
+  post.mockResolvedValue({ data: { projects: [project, studio] } });
+  const personal = {
+    ...space,
+    id: "personal",
+    slug: "personal",
+    name: "Personal",
+    projectId: null,
+  };
+  getSpaces.mockImplementation(async ({ cursor }) =>
+    cursor
+      ? { items: [personal], meta: { hasNextPage: false } }
+      : {
+          items: [currentSpace, research],
+          meta: { hasNextPage: true, nextCursor: "page2" },
+        },
+  );
+  show(
+    <Routes>
+      <Route
+        path="/"
+        element={
+          <ProjectNavigation scope="space" currentSpace={currentSpace} />
+        }
+      />
+      <Route
+        path="/s/research"
+        element={<ProjectNavigation scope="space" currentSpace={research} />}
+      />
+    </Routes>,
+  );
+  const trigger = await screen.findByRole("button", { name: "Switch space" });
+  expect(getSpaces).not.toHaveBeenCalled();
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("menuitem", { name: research.name }));
+  await waitFor(() => expect(trigger.textContent).toContain(research.name));
+  fireEvent.click(trigger);
+  expect(
+    (await screen.findByRole("menuitem", { name: space.name })).getAttribute(
+      "href",
+    ),
+  ).toBe("/s/design");
+  expect(
+    screen
+      .getByRole("menuitem", { name: research.name })
+      .getAttribute("aria-current"),
+  ).toBe("page");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Load more" }));
+  expect(
+    (await screen.findByRole("menuitem", { name: personal.name })).getAttribute(
+      "href",
+    ),
+  ).toBe("/s/personal");
+  expect(getSpaces).toHaveBeenLastCalledWith(
+    expect.objectContaining({ status: "active", cursor: "page2" }),
+  );
 });
 
 it("opens settings for the current space and addresses invitations to that space", async () => {
