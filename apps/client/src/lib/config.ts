@@ -77,6 +77,10 @@ export function getSpaceUrl(spaceSlug: string) {
   return "/s/" + spaceSlug;
 }
 
+export function getProjectUrl(projectId: string) {
+  return "/projects/" + encodeURIComponent(projectId);
+}
+
 export function getUserProfileUrl(userId: string) {
   return "/people/" + userId;
 }
