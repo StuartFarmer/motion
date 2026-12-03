@@ -15,6 +15,11 @@ import {
 @Injectable()
 export default class WorkspaceAbilityFactory {
   createForUser(user: User, workspace: Workspace) {
+    if (user.isSpaceGuest && user.role === UserRole.MEMBER) {
+      return new AbilityBuilder<MongoAbility<IWorkspaceAbility>>(
+        createMongoAbility,
+      ).build();
+    }
     const userRole = user.role;
 
     switch (userRole) {

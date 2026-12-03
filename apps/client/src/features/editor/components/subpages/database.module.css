@@ -14,9 +14,17 @@
   cursor: pointer;
 }
 .columnHead {
-  padding: 6px 8px;
+  padding: 7px 10px;
   width: 100%;
   white-space: nowrap;
+}
+.columnHead > span {
+  flex: 1;
+  text-align: start;
+}
+.headerChevron {
+  opacity: 0.65;
+  margin-inline-start: auto;
 }
 .columnHead:hover,
 .columnHead[aria-expanded="true"],
@@ -42,8 +50,13 @@
 }
 .typeGrid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px 6px;
+  margin-top: 6px;
+  max-height: min(15rem, 34dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.selectedType {
+  margin-inline-start: auto;
 }
 .typeOption {
   padding: 6px 8px;
@@ -151,6 +164,171 @@
 .toolbar {
   justify-content: space-between;
   flex-wrap: wrap;
+  min-height: 42px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  padding: 4px 8px;
+}
+.workbench {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--mantine-color-text);
+  background: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 8px;
+}
+.viewTabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+}
+.tabAction {
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  color: var(--mantine-color-dimmed);
+  border-radius: 4px;
+  padding: 5px;
+}
+.tabAction:hover {
+  background: var(--mantine-color-default-hover);
+}
+.gridScroll {
+  max-width: 100%;
+  max-height: 72dvh;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+}
+[data-database-controls] .grid {
+  width: max-content;
+  min-width: min(100%, 22rem);
+  margin: 0;
+}
+[data-database-controls] .grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+[data-database-controls]
+  .grid
+  thead
+  th:not([data-add-column]):not([data-row-number]) {
+  min-width: 10rem;
+}
+[data-database-controls] .grid thead th:nth-child(2) {
+  min-width: 14rem;
+}
+[data-database-controls] .grid th {
+  background: light-dark(
+    var(--mantine-color-gray-0),
+    var(--mantine-color-dark-6)
+  );
+}
+[data-database-controls] .grid [data-row-number] {
+  width: 3rem;
+  min-width: 3rem;
+  max-width: 3rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+[data-database-controls] .grid td[data-record-title] {
+  min-width: 12rem;
+}
+[data-database-controls] .grid .recordName > a {
+  color: var(--mantine-primary-color-light-color);
+}
+[data-database-controls]
+  .grid
+  td:is([data-kind="number"], [data-kind="rollup"]),
+[data-database-controls] .grid td[data-kind="number"] > button {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+[data-database-controls] .grid td {
+  max-width: 30rem;
+  overflow-wrap: anywhere;
+}
+[data-database-controls] .grid tbody tr:hover {
+  background: var(--mantine-color-default-hover);
+}
+[data-database-controls] .grid .groupLabel {
+  padding: 6px 12px;
+  font-weight: 600;
+}
+.groupLabel span {
+  margin-inline-start: 0.5rem;
+  color: var(--mantine-color-dimmed);
+  font-weight: normal;
+}
+[data-database-controls] .grid .addRecordRow {
+  padding: 0;
+  border-bottom: 0;
+}
+.addRecordRow button {
+  padding: 7px 12px;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--mantine-color-dimmed);
+  font: inherit;
+  cursor: pointer;
+}
+.emptyGrid {
+  text-align: center;
+  color: var(--mantine-color-dimmed);
+}
+.grid td[data-record-title] .recordName > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.rowCover {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+[data-database-controls] .grid tr[data-color] td[data-row-number] {
+  border-inline-start: 3px solid light-dark(var(--tag-dark), var(--tag-light));
+  background-color: light-dark(
+    var(--tag-light),
+    color-mix(in srgb, var(--tag-dark) 40%, var(--mantine-color-body))
+  );
+}
+.dataTools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+.dataTools > :last-child {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+.stackControl {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: 10px;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+.stackControl select {
+  max-width: 10rem;
+  border: 0;
+  border-radius: 4px;
+  padding: 3px;
+  background: var(--mantine-color-default-hover);
+  color: var(--mantine-color-text);
 }
 .viewTab,
 .newButton,
@@ -480,4 +658,17 @@
   font-size: var(--mantine-font-size-xs);
   font-weight: 700;
   line-height: 1;
+}
+
+.relationLinks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+}
+.relationLinks a {
+  display: inline;
+  color: inherit;
+  background: var(--mantine-color-default-hover);
+  border-radius: 4px;
+  padding-inline: 5px;
 }

@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { useAtom, useStore } from "jotai";
+import { useAtom, useSetAtom, useStore } from "jotai";
 import { notifications } from "@mantine/notifications";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
@@ -8,6 +8,7 @@ import { treeDataAtom } from "@/features/page/tree/atoms/tree-data-atom.ts";
 import { treeModel } from "@/features/page/tree/model/tree-model";
 import type { DropOp } from "@/features/page/tree/model/tree-model.types";
 import {
+  insertCreatedPage,
   spaceRoots,
   updateSpaceRoots,
 } from "@/features/page/tree/utils/utils.ts";
@@ -25,12 +26,71 @@ import { buildPageUrl } from "@/features/page/page.utils.ts";
 import { getSpaceUrl } from "@/lib/config.ts";
 import { useQueryEmit } from "@/features/websocket/use-query-emit.ts";
 
+type PageDetails = Partial<Pick<IPage, "title" | "icon" | "content">>;
+
 export type UseTreeMutation = {
   handleMove: (sourceId: string, op: DropOp) => Promise<void>;
-  handleCreate: (parentId: string | null) => Promise<void>;
+  handleCreate: (parentId: string | null, details?: PageDetails) => Promise<void>;
   handleRename: (id: string, name: string) => Promise<void>;
   handleDelete: (id: string) => Promise<void>;
 };
+
+export function useCreateTreePage(spaceId: string) {
+  const setData = useSetAtom(treeDataAtom);
+  const store = useStore();
+  const createPageMutation = useCreatePageMutation();
+  const emit = useQueryEmit();
+
+  return useCallback(
+    async (parentId: string | null, details?: PageDetails) => {
+      const payload = { spaceId, parentPageId: parentId ?? undefined, ...details };
+
+      let createdPage: IPage;
+      try {
+        createdPage = await createPageMutation.mutateAsync(payload);
+      } catch {
+        throw new Error("Failed to create page");
+      }
+
+      const newNode: SpaceTreeNode = {
+        id: createdPage.id,
+        slugId: createdPage.slugId,
+        name: createdPage.title ?? "",
+        icon: createdPage.icon,
+        isFullPageTable: createdPage.isFullPageTable,
+        position: createdPage.position,
+        spaceId: createdPage.spaceId,
+        parentPageId: createdPage.parentPageId,
+        hasChildren: false,
+        children: [],
+      };
+
+      const roots = spaceRoots(store.get(treeDataAtom), spaceId);
+      const parent = parentId ? treeModel.find(roots, parentId) : null;
+      const lastIndex = parentId ? (parent?.children?.length ?? 0) : roots.length;
+      setData((prev) =>
+        updateSpaceRoots(prev, spaceId, (roots) =>
+          insertCreatedPage(roots, parentId, newNode, lastIndex),
+        ),
+      );
+
+      setTimeout(() => {
+        emit({
+          operation: "addTreeNode",
+          spaceId,
+          payload: {
+            parentId,
+            index: lastIndex,
+            data: newNode,
+          },
+        });
+      }, 50);
+
+      return createdPage;
+    },
+    [spaceId, createPageMutation, setData, store, emit],
+  );
+}
 
 export function useTreeMutation(spaceId: string): UseTreeMutation {
   const { t } = useTranslation();
@@ -39,7 +99,7 @@ export function useTreeMutation(spaceId: string): UseTreeMutation {
   // stale-closure issues when the caller updates the tree (e.g. lazy-load
   // children) and then immediately invokes a handler.
   const store = useStore();
-  const createPageMutation = useCreatePageMutation();
+  const createTreePage = useCreateTreePage(spaceId);
   const updatePageMutation = useUpdatePageMutation();
   const removePageMutation = useRemovePageMutation(spaceId);
   const movePageMutation = useMovePageMutation();
@@ -106,6 +166,7 @@ export function useTreeMutation(spaceId: string): UseTreeMutation {
         spaceId: source.spaceId,
         parentPageId: payload.parentPageId,
         hasChildren: source.hasChildren,
+        isFullPageTable: source.isFullPageTable,
       };
 
       updateCacheOnMovePage(
@@ -135,67 +196,11 @@ export function useTreeMutation(spaceId: string): UseTreeMutation {
   );
 
   const handleCreate = useCallback(
-    async (parentId: string | null) => {
-      const payload: { spaceId: string; parentPageId?: string } = { spaceId };
-      if (parentId) payload.parentPageId = parentId;
-
-      let createdPage: IPage;
-      try {
-        createdPage = await createPageMutation.mutateAsync(payload);
-      } catch {
-        throw new Error("Failed to create page");
-      }
-
-      const newNode: SpaceTreeNode = {
-        id: createdPage.id,
-        slugId: createdPage.slugId,
-        name: "",
-        position: createdPage.position,
-        spaceId: createdPage.spaceId,
-        parentPageId: createdPage.parentPageId,
-        hasChildren: false,
-        children: [],
-      };
-
-      // Read latest tree at call time. Without this, callers that mutate the
-      // tree (e.g. lazy-load children on expand) immediately before calling
-      // handleCreate hit a stale closure and compute lastIndex against the
-      // pre-load tree, requiring a setTimeout-based wait at the call site.
-      const current = spaceRoots(store.get(treeDataAtom), spaceId);
-      let lastIndex: number;
-      if (parentId === null) {
-        lastIndex = current.length;
-      } else {
-        const parent = treeModel.find(current, parentId);
-        lastIndex = parent?.children?.length ?? 0;
-      }
-
-      setData((prev) =>
-        updateSpaceRoots(prev, spaceId, (roots) =>
-          treeModel.insert(roots, parentId, newNode, lastIndex),
-        ),
-      );
-
-      setTimeout(() => {
-        emit({
-          operation: "addTreeNode",
-          spaceId,
-          payload: {
-            parentId,
-            index: lastIndex,
-            data: newNode,
-          },
-        });
-      }, 50);
-
-      const pageUrl = buildPageUrl(
-        spaceSlug,
-        createdPage.slugId,
-        createdPage.title,
-      );
-      navigate(pageUrl);
+    async (parentId: string | null, details?: PageDetails) => {
+      const createdPage = await createTreePage(parentId, details);
+      navigate(buildPageUrl(spaceSlug, createdPage.slugId, createdPage.title));
     },
-    [spaceId, createPageMutation, setData, store, emit, navigate, spaceSlug],
+    [createTreePage, navigate, spaceSlug],
   );
 
   const handleRename = useCallback(

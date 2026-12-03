@@ -6,6 +6,7 @@ import {
   ScrollArea,
   Text,
   Button,
+  Accordion,
 } from "@mantine/core";
 import { Link } from "react-router-dom";
 import { getSpaceUrl } from "@/lib/config.ts";
@@ -25,12 +26,16 @@ import {
 import { useTranslation } from "react-i18next";
 import { useAtom } from "jotai";
 import { workspaceAtom } from "@/features/user/atoms/current-user-atom.ts";
+import { useProjects } from "@/features/project/project-query";
+import { ProjectAccess } from "@/features/project/components/project-access";
+import useUserRole from "@/hooks/use-user-role";
 
 interface SpaceSettingsModalProps {
   spaceId: string;
   opened: boolean;
   onClose: () => void;
   showOpenSpace?: boolean;
+  initialTab?: "general" | "members";
 }
 
 export default function SpaceSettingsModal({
@@ -38,9 +43,14 @@ export default function SpaceSettingsModal({
   opened,
   onClose,
   showOpenSpace,
+  initialTab,
 }: SpaceSettingsModalProps) {
   const { t } = useTranslation();
-  const { data: space, isLoading } = useSpaceQuery(spaceId);
+  const { data: space } = useSpaceQuery(spaceId);
+  const { data: projects } = useProjects();
+  const { isSpaceGuest } = useUserRole();
+  const project = projects?.find((item) => item.id === space?.projectId);
+  const projectSpace = project?.spaces.find((item) => item.id === space?.id);
 
   const spaceRules = space?.membership?.permissions;
   const spaceAbility = useSpaceAbility(spaceRules);
@@ -50,6 +60,21 @@ export default function SpaceSettingsModal({
   const canManageSettings = spaceAbility.can(
     SpaceCaslAction.Manage,
     SpaceCaslSubject.Settings,
+  );
+  const canManageMembers = spaceAbility.can(
+    SpaceCaslAction.Manage,
+    SpaceCaslSubject.Member,
+  );
+  const showMembers = canManageMembers || !isSpaceGuest;
+  const directMembers = (
+    <>
+      {canManageMembers && !isSpaceGuest && (
+        <Group my="md" justify="flex-end">
+          <AddSpaceMembersModal spaceId={space?.id} />
+        </Group>
+      )}
+      <SpaceMembersList spaceId={space?.id} readOnly={!canManageMembers} />
+    </>
   );
 
   return (
@@ -87,14 +112,21 @@ export default function SpaceSettingsModal({
           </Modal.Header>
           <Modal.Body>
             <div style={{ height: rem(600) }}>
-              <Tabs color="dark" defaultValue="members">
+              <Tabs
+                color="dark"
+                key={String(showMembers)}
+                defaultValue={showMembers ? initialTab ?? "members" : "general"}
+                keepMounted={false}
+              >
                 <Tabs.List>
                   <Tabs.Tab fw={500} value="general">
                     {t("Settings")}
                   </Tabs.Tab>
-                  <Tabs.Tab fw={500} value="members">
-                    {t("Members")}
-                  </Tabs.Tab>
+                  {showMembers && (
+                    <Tabs.Tab fw={500} value="members">
+                      {t("Members")}
+                    </Tabs.Tab>
+                  )}
                   {canManageSettings && allowPublicSpaces && (
                     <Tabs.Tab fw={500} value="publish">
                       {t("Publish")}
@@ -121,22 +153,25 @@ export default function SpaceSettingsModal({
                   </ScrollArea>
                 </Tabs.Panel>
 
-                <Tabs.Panel value="members">
-                  <Group my="md" justify="flex-end">
-                    {spaceAbility.can(
-                      SpaceCaslAction.Manage,
-                      SpaceCaslSubject.Member,
-                    ) && <AddSpaceMembersModal spaceId={space?.id} />}
-                  </Group>
-
-                  <SpaceMembersList
-                    spaceId={space?.id}
-                    readOnly={spaceAbility.cannot(
-                      SpaceCaslAction.Manage,
-                      SpaceCaslSubject.Member,
+                {showMembers && (
+                  <Tabs.Panel value="members">
+                    {projectSpace?.role === "admin" ? (
+                      <ScrollArea h={555} scrollbarSize={5} pr={8} pt="md">
+                        <ProjectAccess project={project} space={projectSpace} />
+                        <Accordion mt="md" keepMounted={false}>
+                          <Accordion.Item value="grants">
+                            <Accordion.Control>
+                              {t("Direct and group grants")}
+                            </Accordion.Control>
+                            <Accordion.Panel>{directMembers}</Accordion.Panel>
+                          </Accordion.Item>
+                        </Accordion>
+                      </ScrollArea>
+                    ) : (
+                      directMembers
                     )}
-                  />
-                </Tabs.Panel>
+                  </Tabs.Panel>
+                )}
 
                 <Tabs.Panel value="security">
                   <ScrollArea h={580} scrollbarSize={5} pr={8}>

@@ -2,6 +2,7 @@ import api from "@/lib/api-client";
 import { IUser } from "@/features/user/types/user.types";
 import {
   ICreateInvite,
+  IScopedInvite,
   IInvitation,
   IWorkspace,
   IAcceptInvite,
@@ -78,6 +79,19 @@ export async function createInvitation(data: ICreateInvite) {
   return req.data;
 }
 
+export async function createScopedInvitation(data: IScopedInvite): Promise<{
+  granted: boolean;
+  inviteLink?: string;
+  emailFailed?: boolean;
+}> {
+  const req = await api.post("/workspace/invites/scoped", data);
+  return req.data;
+}
+
+export async function acceptExistingInvitation(data: Pick<IAcceptInvite, "invitationId" | "token">) {
+  await api.post("/workspace/invites/accept-existing", data);
+}
+
 export async function acceptInvitation(
   data: IAcceptInvite,
 ): Promise<{ requiresLogin?: boolean }> {
@@ -106,6 +120,7 @@ export async function revokeInvitation(data: {
 
 export async function getInvitationById(data: {
   invitationId: string;
+  token: string;
 }): Promise<IInvitation> {
   const req = await api.post("/workspace/invites/info", data);
   return req.data;

@@ -28,6 +28,8 @@ import { useDisclosure, useHotkeys } from "@mantine/hooks";
 import { useClipboard } from "@/hooks/use-clipboard";
 import { useParams } from "react-router-dom";
 import { usePageQuery } from "@/features/page/queries/page-query.ts";
+import { TableSettingsMenuItem } from "../table-settings-menu-item";
+import { getFullPageTable } from "@/features/page/full-page-table";
 import { buildPageUrl } from "@/features/page/page.utils.ts";
 import { notifications } from "@mantine/notifications";
 import { getAppUrl } from "@/lib/config.ts";
@@ -165,6 +167,7 @@ function PageActionMenu({ readOnly }: PageActionMenuProps) {
   const { exportDisabled, exportDisabledLabel } = useExportDisabled(
     page?.space?.slug,
   );
+  const isTable = page?.isFullPageTable || Boolean(getFullPageTable(page?.content));
   // also set by bases and synced blocks embedded from other spaces
   const printBlockReason = usePrintBlockReason();
   const { openDeleteModal } = useDeletePageModal();
@@ -264,13 +267,16 @@ function PageActionMenu({ readOnly }: PageActionMenuProps) {
           <ActionIcon
             variant="subtle"
             color="dark"
-            aria-label={t("Page actions")}
+            aria-label={t(isTable ? "Table actions" : "Page actions")}
           >
             <IconDots size={20} />
           </ActionIcon>
         </Menu.Target>
 
         <Menu.Dropdown>
+          {isTable && !readOnly && (
+            <TableSettingsMenuItem path={buildPageUrl(spaceSlug, page.slugId, page.title)} />
+          )}
           <Menu.Item
             leftSection={<IconLink size={16} />}
             onClick={handleCopyLink}
@@ -278,7 +284,7 @@ function PageActionMenu({ readOnly }: PageActionMenuProps) {
             {t("Copy link")}
           </Menu.Item>
 
-          {!page?.isBase && (
+          {!isTable && !page?.isBase && (
             <Tooltip
               label={exportDisabledLabel}
               disabled={!exportDisabled}
@@ -327,7 +333,7 @@ function PageActionMenu({ readOnly }: PageActionMenuProps) {
 
           {!page?.isBase && <Menu.Divider />}
 
-          {!page?.isBase && (
+          {!isTable && !page?.isBase && (
             <Menu.Item leftSection={<IconArrowsHorizontal size={16} />}>
               <Group wrap="nowrap">
                 <PageWidthToggle label={t("Full width")} />
@@ -380,21 +386,23 @@ function PageActionMenu({ readOnly }: PageActionMenuProps) {
             </Menu.Item>
           )}
 
-          <Tooltip
-            label={exportDisabledLabel}
-            disabled={!exportDisabled}
-            position="left"
-            withArrow
-          >
-            <Menu.Item
-              leftSection={<IconFileExport size={16} />}
-              onClick={exportDisabled ? undefined : openExportModal}
-              data-disabled={exportDisabled || undefined}
-              aria-disabled={exportDisabled || undefined}
+          {!isTable && (
+            <Tooltip
+              label={exportDisabledLabel}
+              disabled={!exportDisabled}
+              position="left"
+              withArrow
             >
-              {t("Export")}
-            </Menu.Item>
-          </Tooltip>
+              <Menu.Item
+                leftSection={<IconFileExport size={16} />}
+                onClick={exportDisabled ? undefined : openExportModal}
+                data-disabled={exportDisabled || undefined}
+                aria-disabled={exportDisabled || undefined}
+              >
+                {t("Export")}
+              </Menu.Item>
+            </Tooltip>
+          )}
 
           <Tooltip
             label={printBlockReason}
@@ -466,12 +474,14 @@ function PageActionMenu({ readOnly }: PageActionMenuProps) {
         </Menu.Dropdown>
       </Menu>
 
-      <ExportModal
-        type="page"
-        id={page.id}
-        open={exportOpened}
-        onClose={closeExportModal}
-      />
+      {!isTable && (
+        <ExportModal
+          type="page"
+          id={page.id}
+          open={exportOpened}
+          onClose={closeExportModal}
+        />
+      )}
 
       <MovePageModal
         pageId={page.id}

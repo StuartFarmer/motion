@@ -29,7 +29,6 @@ function buildRepo() {
     db as any,
     {} as any,
     {} as any,
-    {} as any,
   );
   const repo = new FavoriteRepo(db as any, spaceMemberRepo);
   return { repo, queries };

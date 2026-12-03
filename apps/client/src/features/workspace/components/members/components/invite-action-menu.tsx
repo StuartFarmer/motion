@@ -16,8 +16,9 @@ import { isCloud } from "@/lib/config.ts";
 
 interface Props {
   invitationId: string;
+  canCopyLink: boolean;
 }
-export default function InviteActionMenu({ invitationId }: Props) {
+export default function InviteActionMenu({ invitationId, canCopyLink }: Props) {
   const { t } = useTranslation();
   const resendInvitationMutation = useResendInvitationMutation();
   const revokeInvitationMutation = useRevokeInvitationMutation();
@@ -87,7 +88,7 @@ export default function InviteActionMenu({ invitationId }: Props) {
         </Menu.Target>
 
         <Menu.Dropdown>
-          {!isCloud() && (
+          {!isCloud() && canCopyLink && (
             <Menu.Item
               onClick={() => handleCopyLink(invitationId)}
               leftSection={<IconCopy size={16} />}

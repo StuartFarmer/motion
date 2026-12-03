@@ -250,6 +250,7 @@ export class SearchService {
     suggestion: SearchSuggestionDTO,
     userId: string,
     workspaceId: string,
+    scoped = false,
   ) {
     let users = [];
     let groups = [];
@@ -263,6 +264,13 @@ export class SearchService {
         .selectFrom('users')
         .select(['id', 'name', 'email', 'avatarUrl'])
         .where('workspaceId', '=', workspaceId)
+        .$if(scoped, (qb) =>
+          qb.where('id', 'in',
+            this.db.selectFrom('effectiveSpaceMembers')
+              .select('userId')
+              .where('spaceId', 'in', this.spaceMemberRepo.getUserSpaceIdsQuery(userId)),
+          ),
+        )
         .where('deletedAt', 'is', null)
         .$if(!suggestion.includeDeactivatedUsers, (qb) =>
           qb.where('deactivatedAt', 'is', null),
@@ -282,7 +290,7 @@ export class SearchService {
       users = await userQuery.execute();
     }
 
-    if (suggestion.includeGroups) {
+    if (suggestion.includeGroups && !scoped) {
       groups = await this.db
         .selectFrom('groups')
         .select(['id', 'name', 'description'])

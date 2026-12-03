@@ -22,6 +22,8 @@ import {
   InvitationIdDto,
   InviteUserDto,
   RevokeInviteDto,
+  InvitationTokenDto,
+  ScopedInviteDto,
 } from '../dto/invitation.dto';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { OAuthScope } from '../../../common/decorators/oauth-scope.decorator';
@@ -39,6 +41,7 @@ import { RemoveWorkspaceUserDto } from '../dto/remove-workspace-user.dto';
 import { ListWorkspaceUsersDto } from '../dto/list-workspace-users.dto';
 import { resolveWorkspaceUserListStatus } from '../workspace.util';
 import { WorkspaceRepo } from '@docmost/db/repos/workspace/workspace.repo';
+import { RequireSessionAuth } from '../../../common/decorators/require-session-auth.decorator';
 import { ApiKeyScope } from '../../../common/decorators/api-key-scope.decorator';
 
 @UseGuards(JwtAuthGuard)
@@ -228,6 +231,7 @@ export class WorkspaceController {
     return this.workspaceInvitationService.getInvitations(
       workspace.id,
       pagination,
+      user.id,
     );
   }
 
@@ -235,12 +239,38 @@ export class WorkspaceController {
   @HttpCode(HttpStatus.OK)
   @Post('invites/info')
   async getInvitationById(
-    @Body() dto: InvitationIdDto,
+    @Body() dto: InvitationTokenDto,
     @AuthWorkspace() workspace: Workspace,
   ) {
-    return this.workspaceInvitationService.getInvitationById(
-      dto.invitationId,
+    return this.workspaceInvitationService.getInvitationById(dto, workspace);
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @Post('invites/scoped')
+  async inviteToScope(
+    @Body() dto: ScopedInviteDto,
+    @AuthUser() user: User,
+    @AuthWorkspace() workspace: Workspace,
+  ) {
+    return this.workspaceInvitationService.createScopedInvitation(
+      dto,
       workspace,
+      user,
+    );
+  }
+
+  @RequireSessionAuth()
+  @HttpCode(HttpStatus.OK)
+  @Post('invites/accept-existing')
+  async acceptExisting(
+    @Body() dto: InvitationTokenDto,
+    @AuthUser() user: User,
+    @AuthWorkspace() workspace: Workspace,
+  ) {
+    await this.workspaceInvitationService.acceptExistingInvitation(
+      dto,
+      workspace,
+      user,
     );
   }
 
@@ -282,6 +312,7 @@ export class WorkspaceController {
     return this.workspaceInvitationService.resendInvitation(
       revokeInviteDto.invitationId,
       workspace,
+      user,
     );
   }
 
@@ -302,6 +333,7 @@ export class WorkspaceController {
     return this.workspaceInvitationService.revokeInvitation(
       revokeInviteDto.invitationId,
       workspace.id,
+      user,
     );
   }
 
@@ -365,6 +397,7 @@ export class WorkspaceController {
       await this.workspaceInvitationService.getInvitationLinkById(
         inviteDto.invitationId,
         workspace,
+        user,
       );
 
     return { inviteLink };
