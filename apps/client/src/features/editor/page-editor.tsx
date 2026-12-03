@@ -81,7 +81,7 @@ import { FIVE_MINUTES } from "@/lib/constants.ts";
 import { PageEditMode, type IUser } from "@/features/user/types/user.types.ts";
 import { jwtDecode } from "jwt-decode";
 import { searchSpotlight } from "@/features/search/constants.ts";
-import { useCreateLinkedPage } from "./hooks/use-create-linked-page";
+import { MoveSelectionShortcut, useCreateLinkedPage } from "./hooks/use-create-linked-page";
 import { useEditorScroll } from "./hooks/use-editor-scroll";
 import { usePageYdoc } from "./hooks/use-page-ydoc";
 import { useDestroyEditorBeforeChildren } from "./hooks/use-destroy-editor-before-children";
@@ -370,7 +370,11 @@ function CollabPageEditor({
   }, [isIdle, documentState, provider, resetIdle]);
 
   const extensions = useMemo(
-    () => [...mainExtensions, ...collabExtensions(provider, user)],
+    () => [
+      MoveSelectionShortcut,
+      ...mainExtensions,
+      ...collabExtensions(provider, user),
+    ],
     [provider, user],
   );
 

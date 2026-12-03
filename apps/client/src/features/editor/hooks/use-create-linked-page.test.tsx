@@ -1,13 +1,17 @@
-import { cleanup, renderHook } from "@testing-library/react";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { Editor } from "@tiptap/core";
 import { Collaboration } from "@tiptap/extension-collaboration";
 import * as Y from "yjs";
 import { StarterKit } from "@tiptap/starter-kit";
-import { LinkExtension, Mention } from "@docmost/editor-ext";
+import { LinkExtension, Mention, Subpages } from "@docmost/editor-ext";
 import { afterEach, expect, it, vi } from "vitest";
 import { EditorSpaceContext } from "../components/recently-updated/editor-space-context";
-import { useCreateLinkedPage } from "./use-create-linked-page";
+import {
+  MoveSelectionShortcut,
+  useCreateLinkedPage,
+} from "./use-create-linked-page";
 
+const navigate = vi.hoisted(() => vi.fn());
 const create = vi.hoisted(() => vi.fn());
 const show = vi.hoisted(() => vi.fn());
 vi.mock("@/features/page/tree/hooks/use-tree-mutation", () => ({
@@ -19,17 +23,20 @@ vi.mock("@/features/page/tree/hooks/use-tree-mutation", () => ({
 vi.mock("@mantine/notifications", () => ({ notifications: { show } }));
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ spaceSlug: "team" }),
+  useNavigate: () => navigate,
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 let editor: Editor;
-const page = { id: "child", slugId: "abc123", title: "Green tea" };
+const page = { id: "child", slugId: "abc123", title: null };
 function setup(content: string, document?: Y.Doc) {
   editor = new Editor({
     extensions: [
       StarterKit.configure({ link: false, undoRedo: false }),
+      MoveSelectionShortcut,
+      Subpages,
       LinkExtension,
       Mention,
       ...(document ? [Collaboration.configure({ document })] : []),
@@ -52,29 +59,64 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-it("links the original formatted words even after an edit elsewhere and a cursor move", async () => {
+it("moves formatted words to the child and replaces the mapped range with its mention", async () => {
   const createLinkedPage = setup("<p>Try <strong>Green</strong> tea today</p>");
   editor.commands.setTextSelection({ from: 5, to: 14 });
   create.mockResolvedValue(page);
   const pending = createLinkedPage();
   const repeatedClick = createLinkedPage();
   expect(create).toHaveBeenCalledTimes(1);
-  expect(create).toHaveBeenCalledWith("parent", { title: "Green tea" });
+  expect(create).toHaveBeenCalledWith("parent", {
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Green", marks: [{ type: "bold" }] },
+            { type: "text", text: " tea" },
+          ],
+        },
+      ],
+    },
+  });
   editor.commands.insertContentAt(1, "Now ");
   editor.commands.setTextSelection(1);
   await Promise.all([pending, repeatedClick]);
   expect(editor.state.selection.from).toBe(1);
-  expect(editor.getText()).toBe("Now Try Green tea today");
-  const links = Array.from(editor.view.dom.querySelectorAll("a"));
-  expect(links.map((a) => a.textContent).join("")).toBe("Green tea");
-  expect(
-    links.every(
-      (a) =>
-        a.getAttribute("href") === "/s/team/p/green-tea-abc123" &&
-        a.dataset.internal === "true",
-    ),
-  ).toBe(true);
-  expect(editor.view.dom.querySelector("strong")?.textContent).toBe("Green");
+  expect(editor.getJSON().content[0].content).toMatchObject([
+    { text: "Now Try " },
+    {
+      type: "mention",
+      attrs: { entityId: page.id, slugId: page.slugId, label: "Untitled" },
+    },
+    { text: " today" },
+  ]);
+  expect(navigate).toHaveBeenCalledWith("/s/team/p/untitled-abc123", {
+    state: { focusPageTitle: "child" },
+  });
+});
+
+it("uses Enter to move text across blocks and keeps the ordinary Enter at a caret", async () => {
+  setup("<h2>First</h2><p>Second</p>");
+  create.mockResolvedValue(page);
+  editor.commands.setTextSelection({ from: 3, to: 11 });
+  editor.commands.keyboardShortcut("Enter");
+  await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+  expect(create.mock.calls[0][1].content.content).toMatchObject([
+    { type: "heading", attrs: { level: 2 }, content: [{ text: "rst" }] },
+    { type: "paragraph", content: [{ text: "Sec" }] },
+  ]);
+  expect(editor.getJSON().content[0].content).toMatchObject([
+    { text: "Fi" },
+    { type: "mention" },
+    { text: "ond" },
+  ]);
+  const blockCount = editor.state.doc.childCount;
+  editor.commands.setTextSelection(2);
+  editor.commands.keyboardShortcut("Enter");
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(editor.state.doc.childCount).toBe(blockCount + 1);
 });
 
 it("tracks the selected words across a remote collaborative edit", async () => {
@@ -95,8 +137,10 @@ it("tracks the selected words across a remote collaborative edit", async () => {
     other.commands.insertContentAt(1, "Now ");
     Y.applyUpdate(local, Y.encodeStateAsUpdate(remote));
     await pending;
-    expect(editor.getText()).toBe("Now Try Green tea");
-    expect(editor.view.dom.querySelector("a")?.textContent).toBe("Green tea");
+    expect(editor.getJSON().content[0].content).toMatchObject([
+      { text: "Now Try " },
+      { type: "mention", attrs: { entityId: page.id } },
+    ]);
   } finally {
     other.destroy();
     editor.destroy();
@@ -112,7 +156,7 @@ it("keeps the selection intact on failure and permits a retry", async () => {
   await createLinkedPage();
   expect(editor.getHTML()).toBe("<p>Green tea</p>");
   await createLinkedPage();
-  expect(editor.view.dom.querySelector("a")?.textContent).toBe("Green tea");
+  expect(editor.getJSON().content[0].content[0].type).toBe("mention");
 });
 
 it("leaves replacement text alone when the selected words change during creation", async () => {
@@ -124,13 +168,15 @@ it("leaves replacement text alone when the selected words change during creation
   await pending;
   expect(editor.getHTML()).toBe("<p>Black coffee</p>");
   expect(show).toHaveBeenCalledOnce();
+  expect(navigate).not.toHaveBeenCalled();
 });
 
 it("replaces only the slash command with an untitled child page mention", async () => {
   const createLinkedPage = setup("<p>Before /page after</p>");
   create.mockResolvedValue({ ...page, title: null });
   await createLinkedPage({ from: 8, to: 13 });
-  expect(create).toHaveBeenCalledWith("parent", { title: undefined });
+  expect(create).toHaveBeenCalledWith("parent", { content: undefined });
+  expect(navigate).not.toHaveBeenCalled();
   expect(editor.getJSON().content[0].content).toMatchObject([
     { text: "Before " },
     {
@@ -146,15 +192,56 @@ it("replaces only the slash command with an untitled child page mention", async 
   ]);
 });
 
-it("requires editable, linkable text for selection-based creation", async () => {
-  const createLinkedPage = setup("<p>A <code>code</code></p>");
+it("requires editable, nonblank text", async () => {
+  const createLinkedPage = setup("<p>A </p>");
   await createLinkedPage();
   editor.commands.setTextSelection({ from: 2, to: 3 });
-  await createLinkedPage();
-  editor.commands.setTextSelection({ from: 3, to: 7 });
   await createLinkedPage();
   editor.commands.setTextSelection({ from: 1, to: 2 });
   editor.setEditable(false);
   await createLinkedPage();
   expect(create).not.toHaveBeenCalled();
+});
+
+it("keeps a subpages block and its source-owned children intact on Enter", () => {
+  setup('<p>Before</p><div data-type="subpages"></div><p>After</p>');
+  editor.commands.setTextSelection({
+    from: 1,
+    to: editor.state.doc.content.size - 1,
+  });
+  const doc = editor.getJSON();
+  editor.commands.keyboardShortcut("Enter");
+  expect(editor.getJSON()).toEqual(doc);
+  expect(show).toHaveBeenCalledOnce();
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("nests a whole selected document under its original page", async () => {
+  const createLinkedPage = setup("<p>All</p><p>text</p>");
+  create.mockResolvedValue(page);
+  editor.commands.selectAll();
+  const content = editor.getJSON();
+  await createLinkedPage();
+  expect(create).toHaveBeenCalledWith("parent", { content });
+  expect(editor.getJSON().content).toMatchObject([
+    {
+      type: "paragraph",
+      content: [{ type: "mention", attrs: { entityId: page.id } }],
+    },
+  ]);
+});
+
+it("keeps the surrounding code when a selection inside a code block moves", async () => {
+  const createLinkedPage = setup("<pre><code>before value after</code></pre>");
+  create.mockResolvedValue(page);
+  editor.commands.setTextSelection({ from: 8, to: 13 });
+  await createLinkedPage();
+  expect(create.mock.calls[0][1].content.content).toMatchObject([
+    { type: "codeBlock", content: [{ text: "value" }] },
+  ]);
+  expect(editor.getJSON().content.slice(0, 3)).toMatchObject([
+    { type: "codeBlock", content: [{ text: "before " }] },
+    { type: "paragraph", content: [{ type: "mention" }] },
+    { type: "codeBlock", content: [{ text: " after" }] },
+  ]);
 });
