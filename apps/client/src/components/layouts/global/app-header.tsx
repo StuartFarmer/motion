@@ -1,16 +1,19 @@
 import {
   ActionIcon,
   Badge,
-  Box,
   Group,
-  Text,
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
 import classes from "./app-header.module.css";
 import React from "react";
 import TopMenu from "@/components/layouts/global/top-menu.tsx";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
+import { useDisclosure } from "@mantine/hooks";
+import { ProjectNavigation } from "@/features/project/components/project-navigation";
+import { useGetSpaceBySlugQuery } from "@/features/space/queries/space-query";
+import SpaceSettingsModal from "@/features/space/components/settings-modal";
+import { SwitchSpace } from "@/features/space/components/sidebar/switch-space";
 import { IconSparkles } from "@tabler/icons-react";
 import useToggleAside from "@/hooks/use-toggle-aside.tsx";
 import APP_ROUTE from "@/lib/app-route.ts";
@@ -23,7 +26,7 @@ import { useToggleSidebar } from "@/components/layouts/global/hooks/hooks/use-to
 import SidebarToggle from "@/components/ui/sidebar-toggle-button.tsx";
 import { useTranslation } from "react-i18next";
 import useTrial from "@/ee/hooks/use-trial.tsx";
-import { isCloud } from "@/lib/config.ts";
+import { isBetaPublicSpaces, isCloud } from "@/lib/config.ts";
 import {
   SearchControl,
   SearchMobileControl,
@@ -63,7 +66,7 @@ export function AppHeader() {
   return (
     <>
       <Group h="100%" px="md" justify="space-between" wrap={"nowrap"}>
-        <Group wrap="nowrap">
+        <Group wrap="nowrap" miw={0}>
           <Tooltip label={t("Sidebar toggle")}>
             <SidebarToggle
               aria-label={t("Sidebar toggle")}
@@ -84,24 +87,7 @@ export function AppHeader() {
             />
           </Tooltip>
 
-          <Link to="/home" className={classes.brand} aria-label="Docmost">
-            <Box hiddenFrom="sm" className={classes.brandIcon}>
-              <img
-                src="/icons/favicon-32x32.png"
-                alt="Docmost"
-                width={22}
-                height={22}
-              />
-            </Box>
-            <Text
-              size="lg"
-              fw={600}
-              style={{ userSelect: "none" }}
-              visibleFrom="sm"
-            >
-              Docmost
-            </Text>
-          </Link>
+          <HeaderSpaceNavigation />
 
           <Group ml={50} gap={5} className={classes.links} visibleFrom="sm">
             {items}
@@ -178,6 +164,41 @@ export function AppHeader() {
           <TopMenu />
         </Group>
       </Group>
+    </>
+  );
+}
+
+function HeaderSpaceNavigation() {
+  const { spaceSlug } = useParams();
+  const { data: space } = useGetSpaceBySlugQuery(spaceSlug);
+  const [settingsOpened, { open, close }] = useDisclosure(false);
+  if (spaceSlug && !space) return null;
+  if (space && (!space.projectId || space.archivedAt)) {
+    return (
+      <SwitchSpace
+        spaceName={space.name}
+        spaceSlug={space.slug}
+        spaceIcon={space.logo}
+        isArchived={!!space.archivedAt}
+        isPublished={isBetaPublicSpaces() && space.isPublished}
+      />
+    );
+  }
+  return (
+    <>
+      <ProjectNavigation
+        scope="space"
+        currentSpace={space}
+        onSpaceSettings={open}
+      />
+      {space && settingsOpened && (
+        <SpaceSettingsModal
+          opened
+          onClose={close}
+          spaceId={space.id}
+          initialTab="general"
+        />
+      )}
     </>
   );
 }

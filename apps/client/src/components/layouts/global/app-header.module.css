@@ -7,19 +7,6 @@
     padding-right: var(--mantine-spacing-md);
 }
 
-.brand {
-    display: flex;
-    align-items: center;
-    text-decoration: none;
-    color: inherit;
-    cursor: pointer;
-}
-
-.brandIcon {
-    display: flex;
-    align-items: center;
-}
-
 .link {
     display: block;
     line-height: 1;
