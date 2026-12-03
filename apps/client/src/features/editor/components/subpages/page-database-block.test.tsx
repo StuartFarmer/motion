@@ -17,6 +17,9 @@ import type {
   DatabaseViewSettings,
 } from "@docmost/editor-ext";
 import { PageDatabase } from "./page-database-block";
+import TableViewEmbed from "./table-view-embed";
+import { tableEmbedLink } from "@/features/page/table-view-links";
+import { PagesByLabelContext } from "../pages-by-label/pages-by-label-context";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -25,6 +28,7 @@ const api = vi.hoisted(() => ({
   properties: vi.fn(),
   settings: vi.fn(),
   post: vi.fn(),
+  source: vi.fn(),
 }));
 vi.mock("@/lib/api-client", () => ({ default: { post: api.post } }));
 vi.mock("./database-properties", async (importOriginal) => ({
@@ -38,6 +42,7 @@ vi.mock("@/features/page/services/page-service", () => ({
   updatePage: api.update,
 }));
 vi.mock("@/features/page/queries/page-query", () => ({
+  usePageQuery: api.source,
   useUpdatePageMutation: () => ({ mutateAsync: api.update, reset: vi.fn() }),
   useCreatePageMutation: () => ({ mutateAsync: api.create, isPending: false }),
 }));
@@ -70,6 +75,7 @@ function openDatabase(
   editable = true,
   blockId = "parent",
   savedGroup?: string,
+  fullPage = false,
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -85,6 +91,7 @@ function openDatabase(
         spaceId="space"
         defaultLayout={layout}
         editable={editable}
+        fullPage={fullPage}
         blockId={blockId}
         groupBy={groupBy}
         viewSettings={viewSettings}
@@ -101,7 +108,7 @@ function openDatabase(
   }
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/s/work/p/table-one"]}>
         <MantineProvider env="test">
           <View />
         </MantineProvider>
@@ -113,6 +120,137 @@ function openDatabase(
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+});
+
+it("opens a full-page grid with a view selector, search and filtered record count", async () => {
+  api.list.mockResolvedValue({
+    pages: [
+      {
+        items: [
+          { id: "1", slugId: "one", title: "Active" },
+          { id: "2", slugId: "two", title: "Closed" },
+        ],
+      },
+    ],
+  });
+  const blockId = "019a2b3c-0000-7000-8000-000000000001";
+  openDatabase(true, blockId, undefined, true);
+  expect(await screen.findByText("2 records")).toBeTruthy();
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "active" },
+  });
+  expect(screen.getByText("1 record")).toBeTruthy();
+  fireEvent.change(screen.getByRole("combobox", { name: "Database view" }), {
+    target: { value: "board" },
+  });
+  expect(await screen.findByRole("region", { name: "All pages" })).toBeTruthy();
+  const execCommand = document.execCommand;
+  const copied = vi.fn();
+  document.execCommand = (command) => {
+    copied(command, document.querySelector("textarea")?.value);
+    return true;
+  };
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Copy view to embed" }));
+    await waitFor(() =>
+      expect(copied).toHaveBeenCalledWith(
+        "copy",
+        tableEmbedLink("/s/work/p/table-one", blockId, "board"),
+      ),
+    );
+  } finally {
+    document.execCommand = execCommand;
+  }
+});
+
+it("embeds the selected source view and withholds records when access or the view is lost", async () => {
+  const blockId = "019a2b3c-0000-7000-8000-000000000001";
+  const viewId = "019a2b3c-0000-7000-8000-000000000002";
+  const saved = {
+    id: viewId,
+    name: "Open tickets",
+    layout: "table",
+    viewSettings: {
+      table: {
+        filter: { field: "title", operator: "contains", value: "Active" },
+      },
+    },
+  };
+  const source = {
+    id: "source",
+    spaceId: "space",
+    title: "Tickets",
+    slugId: "one",
+    space: { slug: "work" },
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "subpages",
+          attrs: {
+            fullPage: true,
+            databaseId: blockId,
+            layout: "table",
+            savedViews: [saved],
+          },
+        },
+      ],
+    },
+  };
+  api.source.mockReturnValue({ data: source });
+  api.list.mockResolvedValue({
+    pages: [
+      {
+        items: [
+          { id: "1", slugId: "first", title: "Active ticket" },
+          { id: "2", slugId: "second", title: "Closed ticket" },
+        ],
+      },
+    ],
+  });
+  const client = new QueryClient();
+  const embed = () => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <MantineProvider env="test">
+          <PagesByLabelContext.Provider
+            value={{ pageId: "host", spaceId: "other-space" }}
+          >
+            <TableViewEmbed
+              src={tableEmbedLink("/s/work/p/tickets-one", blockId, viewId)}
+            />
+          </PagesByLabelContext.Provider>
+        </MantineProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  api.source.mockReturnValue({
+    data: source,
+    isFetching: true,
+    isFetchedAfterMount: false,
+  });
+  const ui = render(embed());
+  expect(screen.queryByRole("table")).toBeNull();
+  api.source.mockReturnValue({ data: source });
+  ui.rerender(embed());
+  expect(
+    (await screen.findByRole("link", { name: "Active ticket" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/s/work/p/active-ticket-first");
+  expect(api.list).toHaveBeenCalledWith({ pageId: "source", blockId });
+  expect(screen.queryByText("Closed ticket")).toBeNull();
+  expect(screen.queryByRole("button", { name: "New" })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Database view" })).toBeNull();
+  api.source.mockReturnValue({ data: source, isError: true });
+  ui.rerender(embed());
+  expect(screen.getByText("This table view is unavailable.")).toBeTruthy();
+  expect(screen.queryByRole("table")).toBeNull();
+  source.content.content[0].attrs.savedViews = [];
+  api.source.mockReturnValue({ data: source });
+  ui.rerender(embed());
+  expect(screen.getByText("This table view is unavailable.")).toBeTruthy();
+  expect(screen.queryByRole("table")).toBeNull();
 });
 
 it("creates one page, moves its card, and reads the selected group value in a fresh table", async () => {

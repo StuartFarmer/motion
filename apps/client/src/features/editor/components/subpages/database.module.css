@@ -176,6 +176,51 @@
   border: 1px solid var(--mantine-color-default-border);
   border-radius: 8px;
 }
+.workbench[data-full-page] {
+  border: 0;
+  border-block: 1px solid var(--mantine-color-default-border);
+  border-radius: 0;
+  background: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-8));
+  height: max(24rem, calc(100dvh - var(--app-shell-header-offset, 45px) - var(--page-header-height) - 2.5rem));
+}
+.workbench[data-full-page] :is(.toolbar, .dataTools, .grid) {
+  background: var(--mantine-color-body);
+}
+.workbench[data-full-page] .toolbar {
+  gap: 8px;
+  padding-inline: 12px;
+}
+.workbench[data-full-page] .toolbar > label {
+  margin-inline: auto;
+  width: min(30%, 23rem);
+}
+.workbench[data-full-page] .toolbar > label input {
+  width: 100%;
+}
+.workbench[data-full-page] .gridScroll {
+  flex: 1;
+  max-height: none;
+}
+.workbench[data-full-page] .board {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.workbench[data-full-page] .grid td {
+  height: 32px;
+}
+.recordCount {
+  margin-top: auto;
+  border-top: 1px solid var(--mantine-color-default-border);
+  padding: 5px 12px;
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+}
+@media print {
+  .workbench[data-full-page] { height: auto; }
+  .workbench[data-full-page] .gridScroll { overflow: visible; }
+}
 .viewTabs {
   display: flex;
   align-items: center;

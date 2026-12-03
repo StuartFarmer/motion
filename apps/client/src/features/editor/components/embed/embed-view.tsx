@@ -52,7 +52,22 @@ const ALIGN_OPTIONS = [
   { value: "right", label: "Align right", icon: IconLayoutAlignRight },
 ];
 
+const TableViewEmbed = React.lazy(() => import("../subpages/table-view-embed"));
+
 export default function EmbedView(props: NodeViewProps) {
+  if (props.node.attrs.provider === "table-view") {
+    return (
+      <NodeViewWrapper contentEditable={false}>
+        <React.Suspense fallback={null}>
+          <TableViewEmbed src={props.node.attrs.src} />
+        </React.Suspense>
+      </NodeViewWrapper>
+    );
+  }
+  return <ProviderEmbedView {...props} />;
+}
+
+function ProviderEmbedView(props: NodeViewProps) {
   const { t } = useTranslation();
   const { node, selected, updateAttributes, deleteNode, editor } = props;
   const {

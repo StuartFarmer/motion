@@ -30,10 +30,12 @@ export function DatabaseViewTabs({
   groupBy,
   viewSettings,
   layout,
+  compact,
 }: {
   views: NamedDatabaseView[];
   current: string;
   layout: DatabaseLayout;
+  compact?: boolean;
   groupBy?: string;
   viewSettings?: DatabaseViewSettings | null;
   onSelect: (id: string) => void;
@@ -68,21 +70,39 @@ export function DatabaseViewTabs({
         aria-label={t("Database view")}
         role="group"
       >
-        {tabs.map((view) => {
-          const Icon = view.layout === "table" ? IconTable : IconLayoutKanban;
-          return (
-            <button
-              type="button"
-              key={view.id}
-              aria-pressed={current === view.id}
-              className={styles.viewTab}
-              onClick={() => onSelect(view.id)}
-            >
-              <Icon size={16} aria-hidden />
-              {view.name}
-            </button>
-          );
-        })}
+        {compact ? (
+          <NativeSelect
+            size="xs"
+            variant="unstyled"
+            aria-label={t("Database view")}
+            value={current}
+            leftSection={
+              layout === "table" ? (
+                <IconTable size={16} />
+              ) : (
+                <IconLayoutKanban size={16} />
+              )
+            }
+            data={tabs.map(({ id, name }) => ({ value: id, label: name }))}
+            onChange={(event) => onSelect(event.currentTarget.value)}
+          />
+        ) : (
+          tabs.map((view) => {
+            const Icon = view.layout === "table" ? IconTable : IconLayoutKanban;
+            return (
+              <button
+                type="button"
+                key={view.id}
+                aria-pressed={current === view.id}
+                className={styles.viewTab}
+                onClick={() => onSelect(view.id)}
+              >
+                <Icon size={16} aria-hidden />
+                {view.name}
+              </button>
+            );
+          })
+        )}
         {onChange && (
           <button
             className={styles.tabAction}

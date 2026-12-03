@@ -9,6 +9,7 @@ import {
   TextInput,
 } from "@mantine/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { notifications } from "@mantine/notifications";
 import {
   NodeViewWrapper,
   useEditorState,
@@ -23,9 +24,14 @@ import { buildPageUrl } from "@/features/page/page.utils";
 import {
   currentDatabaseView,
   databaseViewSearch,
+  tableEmbedLink,
 } from "@/features/page/table-view-links";
 import { DatabaseViewTabs } from "./database-view-navigation";
-import { DatabaseViewTools, useDatabaseView } from "./database-view-tools";
+import {
+  DatabaseViewTools,
+  ViewSearch,
+  useDatabaseView,
+} from "./database-view-tools";
 import {
   useCreatePageMutation,
   useUpdatePageMutation,
@@ -47,9 +53,11 @@ import {
   IconTable,
   IconAdjustmentsHorizontal,
   IconPencil,
+  IconCopy,
 } from "@tabler/icons-react";
 
 import {
+  copyToClipboard,
   legacyStatusPropertyId,
   isModelProperty,
   pageTitleProperty,
@@ -91,6 +99,7 @@ export default function PageDatabaseBlock({
           spaceId={host.spaceId}
           defaultLayout={layout}
           editable={editable}
+          fullPage={host.tableWorkspace && node.attrs.fullPage === true}
           blockId={node.attrs.databaseId ?? host.pageId}
           groupBy={node.attrs.groupBy}
           savedViews={node.attrs.savedViews}
@@ -107,6 +116,8 @@ export function PageDatabase({
   spaceId,
   defaultLayout,
   editable,
+  fullPage = false,
+  linkedView,
   blockId = pageId,
   groupBy: defaultGroup,
   savedViews,
@@ -120,8 +131,10 @@ export function PageDatabase({
   savedViews?: NamedDatabaseView[] | null;
   viewSettings?: DatabaseViewSettings | null;
   blockId?: string;
-  onSettingsChange: (changes: Partial<SubpagesAttributes>) => void;
+  onSettingsChange?: (changes: Partial<SubpagesAttributes>) => void;
   editable: boolean;
+  fullPage?: boolean;
+  linkedView?: { id: string; label: string; href: string; spaceSlug: string };
 }) {
   const { t } = useTranslation();
   const { spaceSlug } = useParams();
@@ -129,15 +142,13 @@ export function PageDatabase({
   const views = useMemo(() => readNamedDatabaseViews(savedViews), [savedViews]);
   const location = useLocation();
   const navigate = useNavigate();
-  const viewId = currentDatabaseView(
-    location.search,
-    blockId,
-    defaultLayout,
-    views,
-  );
+  const viewId =
+    linkedView?.id ??
+    currentDatabaseView(location.search, blockId, defaultLayout, views);
   const activeView = views.find((view) => view.id === viewId);
-  const layout: Layout =
-    activeView?.layout ?? (viewId === "board" ? "board" : "table");
+  const layout: Layout = linkedView
+    ? defaultLayout
+    : (activeView?.layout ?? (viewId === "board" ? "board" : "table"));
   const [readerGroups, setReaderGroups] = useState<Record<string, string>>({});
   const savedGroupBy = activeView ? activeView.groupBy : defaultGroup;
   const groupBy = (!editable && readerGroups[viewId]) || savedGroupBy;
@@ -157,7 +168,7 @@ export function PageDatabase({
   ) {
     if (!editable) return;
     if (activeView) {
-      onSettingsChange({
+      onSettingsChange?.({
         savedViews: views.map((view) =>
           view.id === viewId
             ? {
@@ -169,7 +180,7 @@ export function PageDatabase({
         ),
       });
     } else {
-      onSettingsChange(changes);
+      onSettingsChange?.(changes);
       if (changes.layout) selectView(changes.layout);
     }
   }
@@ -264,7 +275,11 @@ export function PageDatabase({
     return (
       <Link
         draggable={false}
-        to={buildPageUrl(spaceSlug, record.slugId, record.title)}
+        to={buildPageUrl(
+          linkedView?.spaceSlug ?? spaceSlug,
+          record.slugId,
+          record.title,
+        )}
       >
         {showCover && (
           <RecordCover record={record} className={styles.rowCover} />
@@ -346,22 +361,64 @@ export function PageDatabase({
   }
 
   return (
-    <Stack gap={0} my="md" className={styles.workbench} data-database-controls>
+    <Stack
+      gap={0}
+      my={fullPage ? 0 : "md"}
+      className={styles.workbench}
+      data-database-controls
+      data-full-page={fullPage || undefined}
+    >
       <div className={styles.toolbar}>
-        <DatabaseViewTabs
-          views={views}
-          current={viewId}
-          layout={layout}
-          groupBy={groupBy}
-          viewSettings={viewSettings}
-          onSelect={selectView}
-          onChange={
-            editable && query.isSuccess
-              ? (savedViews) => onSettingsChange({ savedViews })
-              : undefined
-          }
-        />
+        {linkedView ? (
+          <Link to={linkedView.href}>{linkedView.label}</Link>
+        ) : (
+          <DatabaseViewTabs
+            compact={fullPage}
+            views={views}
+            current={viewId}
+            layout={layout}
+            groupBy={groupBy}
+            viewSettings={viewSettings}
+            onSelect={selectView}
+            onChange={
+              editable && query.isSuccess
+                ? (savedViews) => onSettingsChange?.({ savedViews })
+                : undefined
+            }
+          />
+        )}
+        {(fullPage || linkedView) && query.isSuccess && (
+          <ViewSearch
+            search={view.tools.search}
+            setSearch={view.tools.setSearch}
+          />
+        )}
         <Group gap="xs">
+          {fullPage && query.isSuccess && (
+            <button
+              type="button"
+              className={styles.tabAction}
+              title={t("Copy view to embed")}
+              aria-label={t("Copy view to embed")}
+              onClick={async () => {
+                const copied = await copyToClipboard(
+                  tableEmbedLink(location.pathname, blockId, viewId),
+                );
+                if (copied) {
+                  notifications.show({
+                    message: t("Paste the copied view into a page."),
+                  });
+                } else {
+                  notifications.show({
+                    color: "red",
+                    message: t("Could not copy the table view."),
+                  });
+                }
+              }}
+            >
+              <IconCopy size={16} aria-hidden />
+            </button>
+          )}
           {editable && query.isSuccess && (
             <Popover
               position="bottom-end"
@@ -416,7 +473,7 @@ export function PageDatabase({
                         })),
                       ]}
                       onChange={(event) =>
-                        onSettingsChange({
+                        changeView({
                           groupBy:
                             event.currentTarget.value === blockId
                               ? "title"
@@ -447,7 +504,7 @@ export function PageDatabase({
             )}
         </Group>
       </div>
-      {query.isSuccess && (
+      {query.isSuccess && !linkedView && (
         <div className={styles.dataTools}>
           {layout === "board" && (
             <label className={styles.stackControl}>
@@ -485,7 +542,11 @@ export function PageDatabase({
               onSummaryChange={(summary) => view.tools.change({ summary })}
             />
           )}
-          <DatabaseViewTools key={viewId} {...view.tools} />
+          <DatabaseViewTools
+            key={viewId}
+            {...view.tools}
+            showSearch={!fullPage}
+          />
         </div>
       )}
       {query.isPending ? (
@@ -731,6 +792,16 @@ export function PageDatabase({
           formId={formId}
           draftForm={draftForm}
         />
+      )}
+      {fullPage && query.isSuccess && (
+        <div className={styles.recordCount}>
+          {t(
+            view.records.length === 1
+              ? "{{count}} record"
+              : "{{count}} records",
+            { count: view.records.length },
+          )}
+        </div>
       )}
     </Stack>
   );

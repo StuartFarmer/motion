@@ -179,8 +179,35 @@ function FilterForm({
   );
 }
 
+export function ViewSearch({
+  search,
+  setSearch,
+}: Pick<Tools, "search" | "setSearch">) {
+  const { t } = useTranslation();
+  return (
+    <label className={styles.search}>
+      <IconSearch size={15} aria-hidden />
+      <input
+        aria-label={t("Search in view")}
+        type="search"
+        placeholder={t("Search in view")}
+        value={search}
+        onChange={(event) => setSearch(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && search) {
+            event.preventDefault();
+            event.stopPropagation();
+            setSearch("");
+          }
+        }}
+      />
+    </label>
+  );
+}
+
 export function DatabaseViewTools({
   layout,
+  showSearch = true,
   columns,
   search,
   setSearch,
@@ -188,7 +215,7 @@ export function DatabaseViewTools({
   change,
   colorFields,
   ...labels
-}: Tools) {
+}: Tools & { showSearch?: boolean }) {
   const { t } = useTranslation();
   const [opened, setOpened] = useState<string | null>(null);
   const fields = columns.map((field) => ({
@@ -352,23 +379,7 @@ export function DatabaseViewTools({
           }
         />,
       )}
-      <label className={styles.search}>
-        <IconSearch size={15} aria-hidden />
-        <input
-          aria-label={t("Search in view")}
-          type="search"
-          placeholder={t("Search in view")}
-          value={search}
-          onChange={(event) => setSearch(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && search) {
-              event.preventDefault();
-              event.stopPropagation();
-              setSearch("");
-            }
-          }}
-        />
-      </label>
+      {showSearch && <ViewSearch search={search} setSearch={setSearch} />}
     </div>
   );
 }
