@@ -23,7 +23,7 @@ const url = process.env.TEAM_DATABASE_TEST_DATABASE_URL;
         // Keep migrations and controller transactions in this connection's temporary schema.
         await sql`CREATE TEMP TABLE pages (id uuid PRIMARY KEY, parent_page_id uuid,
         space_id uuid, workspace_id uuid, deleted_at timestamptz, updated_at timestamptz,
-        last_updated_by_id uuid)`.execute(db);
+        last_updated_by_id uuid, content jsonb)`.execute(db);
         await sql`SET search_path TO pg_temp`.execute(db);
         await addProperties(db);
         await scopeBlocks(db);

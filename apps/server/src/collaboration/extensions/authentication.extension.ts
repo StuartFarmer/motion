@@ -213,11 +213,10 @@ export class AuthenticationExtension implements Extension {
 
     const userSpaceRole = findHighestUserSpaceRole(spaceRoles);
     if (!userSpaceRole) return 'none';
-    if (hasAnyRestriction && !canAccess) return 'none';
+    if (!canAccess) return 'none';
 
-    const canWrite = hasAnyRestriction
-      ? canEdit
-      : userSpaceRole !== SpaceRole.READER;
+    const canWrite =
+      canEdit && (hasAnyRestriction || userSpaceRole !== SpaceRole.READER);
     return canWrite && !page.deletedAt ? 'write' : 'read';
   }
 }

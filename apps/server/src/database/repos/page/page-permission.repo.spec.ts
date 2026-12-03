@@ -36,7 +36,7 @@ describe('PagePermissionRepo canUserAccessPageExpression', () => {
 
   beforeEach(() => {
     const db = buildDb();
-    query = new PagePermissionRepo(db as any, {} as any, {} as any)
+    query = new PagePermissionRepo(db as any, {} as any)
       .canUserAccessPageExpression('user-1')
       .compile(db);
     text = query.sql.replace(/\s+/g, ' ').trim();

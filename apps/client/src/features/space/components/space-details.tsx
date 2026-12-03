@@ -41,7 +41,7 @@ export default function SpaceDetails({ spaceId, readOnly }: SpaceDetailsProps) {
       await uploadSpaceIcon(file, spaceId);
       await refetch();
       await queryClient.invalidateQueries({
-        predicate: (item) => ["spaces"].includes(item.queryKey[0] as string),
+        predicate: (item) => ["spaces", "projects"].includes(item.queryKey[0] as string),
       });
     } catch (err) {
       // skip
@@ -56,7 +56,7 @@ export default function SpaceDetails({ spaceId, readOnly }: SpaceDetailsProps) {
       await removeSpaceIcon(spaceId);
       await refetch();
       await queryClient.invalidateQueries({
-        predicate: (item) => ["spaces"].includes(item.queryKey[0] as string),
+        predicate: (item) => ["spaces", "projects"].includes(item.queryKey[0] as string),
       });
     } catch (err) {
       // skip

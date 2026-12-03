@@ -10,10 +10,13 @@ export const useUserRole = () => {
     currentUser?.user?.role === UserRole.OWNER;
 
   const isOwner = currentUser?.user?.role === UserRole.OWNER;
+  const canCreateProjects = isOwner && currentUser.user.id === currentUser.workspace?.projectOwnerId;
 
   const isMember = currentUser?.user?.role === UserRole.MEMBER;
 
-  return { isAdmin, isOwner, isMember };
+  const isSpaceGuest = currentUser?.user?.isSpaceGuest === true;
+
+  return { isAdmin, isOwner, isMember, isSpaceGuest, canCreateProjects };
 };
 
 export default useUserRole;

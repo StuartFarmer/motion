@@ -1,19 +1,38 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { SpaceService } from './space.service';
+import { SpaceRepo } from '@docmost/db/repos/space/space.repo';
 
 describe('SpaceService', () => {
   let service: SpaceService;
+  const spaceRepo = { slugExists: jest.fn(), insertSpace: jest.fn() };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [SpaceService],
-    }).compile();
+      providers: [SpaceService, { provide: SpaceRepo, useValue: spaceRepo }],
+    })
+      .useMocker(() => ({}))
+      .compile();
 
     service = module.get<SpaceService>(SpaceService);
   });
 
-  it('should be defined', () => {
-    expect(service).toBeDefined();
+  it('opens new project spaces to project members while keeping personal spaces separate', async () => {
+    const general = { name: 'General', slug: 'general', projectId: 'project' };
+    await service.create('owner', 'workspace', general);
+    expect(spaceRepo.insertSpace).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        projectId: 'project',
+        inheritProjectAccess: true,
+      }),
+      undefined,
+    );
+    await service.create('owner', 'workspace', general, undefined, {
+      isPersonal: true,
+    });
+    expect(spaceRepo.insertSpace).toHaveBeenLastCalledWith(
+      expect.objectContaining({ projectId: null, inheritProjectAccess: false }),
+      undefined,
+    );
   });
 });
 

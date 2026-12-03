@@ -22,6 +22,7 @@ import {
   pageField,
   propertyTypes,
   isChoiceProperty,
+  isModelProperty,
   hasOptions,
   newChoices,
   propertyKinds,
@@ -33,6 +34,7 @@ import {
 import {
   IconAlignLeft,
   IconCalendar,
+  IconCheck,
   IconChevronRight,
   IconSwitchHorizontal,
   IconTrash,
@@ -49,6 +51,8 @@ import {
   IconClock,
   IconCircleDot,
   IconPencil,
+  IconSearch,
+  IconSum,
 } from "@tabler/icons-react";
 import styles from "./database.module.css";
 import api from "@/lib/api-client";
@@ -64,8 +68,15 @@ import {
   NumberPropertySettings,
   TextPropertyValue,
 } from "./property-scalar";
+import {
+  ModelPropertySettings,
+  RelationInput,
+  RelationValue,
+  type LinkedRecords,
+} from "./property-model";
 
 type PropertyData = {
+  linkedRecords?: LinkedRecords;
   titleProperty: RecordProperty;
   properties: RecordProperty[];
   people?: Record<string, string>;
@@ -120,6 +131,9 @@ const typeIcons = {
   email: IconAt,
   phone: IconPhone,
   formula: IconMathFunction,
+  relation: IconLink,
+  lookup: IconSearch,
+  rollup: IconSum,
   "created-time": IconClock,
   "edited-time": IconClock,
   "created-by": IconUsers,
@@ -135,6 +149,7 @@ type HeaderProps = {
   pageId: string;
   blockId: string;
   property?: RecordProperty;
+  properties: RecordProperty[];
   refresh: () => Promise<unknown>;
 };
 
@@ -142,6 +157,7 @@ export function PropertyHeader({
   pageId,
   blockId,
   property,
+  properties,
   refresh,
   showAddLabel,
 }: HeaderProps & { showAddLabel?: boolean }) {
@@ -201,7 +217,7 @@ export function PropertyHeader({
                     (event.key === "Tab" && !event.shiftKey)
                   ) {
                     event.preventDefault();
-                    panel.current?.querySelector("button")?.focus();
+                    panel.current?.querySelector("input")?.focus();
                   }
                 }}
               />
@@ -223,7 +239,12 @@ export function PropertyHeader({
               {property ? (
                 <>
                   <PropertyIcon kind={property.kind} />
-                  {property.name}
+                  <span>{property.name}</span>
+                  <IconChevronDown
+                    className={styles.headerChevron}
+                    size={13}
+                    aria-hidden
+                  />
                 </>
               ) : (
                 <>
@@ -248,7 +269,7 @@ export function PropertyHeader({
             adding &&
             event.shiftKey &&
             event.key === "Tab" &&
-            event.target === panel.current?.querySelector("button")
+            event.target === panel.current?.querySelector("input")
           ) {
             event.preventDefault();
             input.current?.focus();
@@ -263,6 +284,7 @@ export function PropertyHeader({
             pageId={pageId}
             blockId={blockId}
             property={session.property}
+            properties={properties}
             refresh={refresh}
             close={close}
             formId={formId}
@@ -279,6 +301,7 @@ function PropertySettings({
   pageId,
   blockId,
   property,
+  properties,
   refresh,
   close,
   formId,
@@ -300,6 +323,12 @@ function PropertySettings({
   }
   const [pane, setPane] = useState<"main" | "types" | "delete">(
     property ? "main" : "types",
+  );
+  const [typeSearch, setTypeSearch] = useState("");
+  const matchingKinds = propertyKinds.filter((value) =>
+    t(propertyTypes[value].label)
+      .toLocaleLowerCase()
+      .includes(typeSearch.trim().toLocaleLowerCase()),
   );
   const changeTypeButton = useRef<HTMLButtonElement>(null);
   const isTitle = property?.id === blockId;
@@ -400,7 +429,10 @@ function PropertySettings({
               ref={changeTypeButton}
               aria-expanded={pane === "types"}
               className={styles.action}
-              onClick={() => setPane(pane === "types" ? "main" : "types")}
+              onClick={() => {
+                setTypeSearch("");
+                setPane(pane === "types" ? "main" : "types");
+              }}
             >
               <IconSwitchHorizontal size={16} />
               {t("Change type")}
@@ -415,11 +447,24 @@ function PropertySettings({
             aria-label={t("Property type")}
             className={styles.typeGroup}
           >
-            <Text size="xs" fw={600} c="dimmed" mb={4}>
-              {t("Select type")}
-            </Text>
+            <TextInput
+              size="xs"
+              leftSection={<IconSearch size={14} />}
+              aria-label={t("Search field types")}
+              placeholder={t("Search field types")}
+              value={typeSearch}
+              onChange={(event) => setTypeSearch(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowDown" && event.key !== "Enter") return;
+                event.preventDefault();
+                event.currentTarget
+                  .closest('[role="group"]')
+                  ?.querySelector<HTMLButtonElement>("button:enabled")
+                  ?.focus();
+              }}
+            />
             <div className={styles.typeGrid}>
-              {propertyKinds.map((value) => (
+              {matchingKinds.map((value) => (
                 <button
                   key={value}
                   type="button"
@@ -439,7 +484,12 @@ function PropertySettings({
                         ? definition
                         : changePropertyKind(property ?? definition, value);
                     setDefinition(next);
-                    if (!property && !isChoiceProperty(value) && name.trim())
+                    if (
+                      !property &&
+                      !isChoiceProperty(value) &&
+                      !isModelProperty(value) &&
+                      name.trim()
+                    )
                       save.mutate(next);
                     if (property) {
                       setPane("main");
@@ -449,8 +499,20 @@ function PropertySettings({
                 >
                   <PropertyIcon kind={value} />
                   {t(propertyTypes[value].label)}
+                  {kind === value && (
+                    <IconCheck
+                      className={styles.selectedType}
+                      size={14}
+                      aria-hidden
+                    />
+                  )}
                 </button>
               ))}
+              {!matchingKinds.length && (
+                <Text size="xs" c="dimmed" p="xs">
+                  {t("No matching types")}
+                </Text>
+              )}
             </div>
             {property && typeOptions.isFetching && (
               <Text size="xs" c="dimmed" role="status">
@@ -503,6 +565,16 @@ function PropertySettings({
             {kind === "number" && (
               <NumberPropertySettings
                 settings={settings}
+                onChange={setSettings}
+              />
+            )}
+            {isModelProperty(kind) && (
+              <ModelPropertySettings
+                pageId={pageId}
+                blockId={blockId}
+                kind={kind}
+                settings={settings}
+                properties={properties.filter((p) => p.id !== property?.id)}
                 onChange={setSettings}
               />
             )}
@@ -571,14 +643,29 @@ export function PropertyContent({
   property,
   value,
   people = {},
+  linkedRecords = {},
 }: {
   property: RecordProperty;
   value: PropertyValue;
   people?: Record<string, string>;
+  linkedRecords?: LinkedRecords;
 }) {
   const { t } = useTranslation();
   if (value === null || value === undefined) return <>—</>;
   switch (property.kind) {
+    case "relation":
+      return (
+        <RelationValue
+          ids={Array.isArray(value) ? value : []}
+          linkedRecords={linkedRecords}
+        />
+      );
+    case "lookup":
+      return (
+        <>{Array.isArray(value) && value.length ? value.join(", ") : "—"}</>
+      );
+    case "rollup":
+      return <>{typeof value === "number" ? value : "—"}</>;
     case "number":
       return (
         <NumberPropertyValue
@@ -631,6 +718,7 @@ export function PropertyCell({
   value,
   editable,
   people,
+  linkedRecords = {},
   refresh,
 }: {
   pageId: string;
@@ -640,15 +728,34 @@ export function PropertyCell({
   property: RecordProperty;
   value: PropertyValue;
   editable: boolean;
+  linkedRecords?: LinkedRecords;
   people?: Record<string, string>;
   refresh: () => Promise<unknown>;
 }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const label = property.name + " · " + (title || t("Untitled"));
+  const formatted = (
+    <PropertyContent
+      property={property}
+      value={value}
+      people={people}
+      linkedRecords={linkedRecords}
+    />
+  );
+  if (
+    pageField(property.kind) ||
+    property.kind === "lookup" ||
+    property.kind === "rollup" ||
+    (property.kind === "relation" && !property.settings?.targetBlockId)
+  )
+    return formatted;
   if (editing && editable) {
     return (
       <CellEditor
+        pageId={pageId}
+        blockId={blockId}
+        linkedRecords={linkedRecords}
         property={property}
         value={value}
         people={people}
@@ -668,11 +775,11 @@ export function PropertyCell({
       />
     );
   }
-  const formatted = (
-    <PropertyContent property={property} value={value} people={people} />
-  );
-  if (pageField(property.kind)) return formatted;
-  if (editable && value && ["url", "email", "phone"].includes(property.kind))
+  if (
+    editable &&
+    value &&
+    ["url", "email", "phone", "relation"].includes(property.kind)
+  )
     return (
       <div className={styles.recordName}>
         {formatted}
@@ -703,6 +810,9 @@ export function PropertyCell({
 }
 
 function CellEditor({
+  pageId,
+  blockId,
+  linkedRecords,
   property,
   value,
   people,
@@ -710,6 +820,9 @@ function CellEditor({
   close,
   commit,
 }: {
+  pageId: string;
+  blockId: string;
+  linkedRecords: LinkedRecords;
   property: RecordProperty;
   value: PropertyValue;
   people?: Record<string, string>;
@@ -748,7 +861,17 @@ function CellEditor({
       }}
     >
       <Stack gap={4} miw={160}>
-        {hasOptions(property) || property.kind === "person" ? (
+        {property.kind === "relation" ? (
+          <RelationInput
+            pageId={pageId}
+            blockId={blockId}
+            settings={property.settings}
+            ids={Array.isArray(draft) ? draft : []}
+            linkedRecords={linkedRecords}
+            label={label}
+            onChange={setDraft}
+          />
+        ) : hasOptions(property) || property.kind === "person" ? (
           <ChoicePropertyInput
             kind={property.kind}
             options={property.options}

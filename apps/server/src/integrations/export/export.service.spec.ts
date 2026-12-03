@@ -106,7 +106,6 @@ function buildService(opts: { accessiblePageIds: string[]; content?: object }) {
     db as any,
     {} as any,
     {} as any,
-    {} as any,
   );
   const domainService = { getUrl: () => BASE_URL };
   const service = new ExportService(
@@ -196,7 +195,7 @@ describe('ExportService page mentions', () => {
 
     const lookup = mentionLookup(queries);
     expect(lookup.sql).toContain('"deleted_at" is null');
-    expect(lookup.sql).toContain('from "space_members"');
+    expect(lookup.sql).toContain('from "effective_space_members"');
     expect(lookup.parameters).toContain(USER_ID);
   });
 

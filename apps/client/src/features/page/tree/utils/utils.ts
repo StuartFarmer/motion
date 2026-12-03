@@ -1,5 +1,22 @@
 import { IPage } from "@/features/page/types/page.types.ts";
 import { SpaceTreeNode } from "@/features/page/tree/types.ts";
+import { treeModel } from "../model/tree-model";
+
+export function insertCreatedPage(
+  roots: SpaceTreeNode[],
+  parentId: string | null,
+  node: SpaceTreeNode,
+  index: number,
+) {
+  if (treeModel.find(roots, node.id)) return roots;
+  const parent = parentId && treeModel.find(roots, parentId);
+  // An empty child list on an existing branch means its children still need loading.
+  if (parent && parent.hasChildren && !parent.children?.length) return roots;
+  const next = treeModel.insert(roots, parentId, node, index);
+  return parent && !parent.hasChildren
+    ? treeModel.update(next, parentId, { hasChildren: true })
+    : next;
+}
 
 export function findPageInTree(
   nodes: SpaceTreeNode[],
@@ -40,6 +57,7 @@ export function buildTree(pages: IPage[]): SpaceTreeNode[] {
       spaceId: page.spaceId,
       parentPageId: page.parentPageId,
       isBase: page.isBase,
+      isFullPageTable: page.isFullPageTable,
       canEdit: page.canEdit ?? page.permissions?.canEdit,
       children: [],
     };
@@ -212,7 +230,7 @@ export function appendNodeChildren(
 }
 
 /**
- * Merge root nodes; keep existing ones intact, append new ones,
+ * Preserve loaded branches and reconcile their section when a root is refetched.
  */
 export function mergeRootTrees(
   prevRoots: SpaceTreeNode[],
@@ -228,7 +246,13 @@ export function mergeRootTrees(
   collect(prevRoots);
 
   // add new roots that were not present before
-  const merged = [...prevRoots];
+  const incomingById = new Map(incomingRoots.map((node) => [node.id, node]));
+  const merged = prevRoots.map((node) => {
+    const isFullPageTable = incomingById.get(node.id)?.isFullPageTable;
+    return isFullPageTable !== undefined && isFullPageTable !== node.isFullPageTable
+      ? { ...node, isFullPageTable }
+      : node;
+  });
   incomingRoots.forEach((node) => {
     if (!seen.has(node.id)) merged.push(node);
   });

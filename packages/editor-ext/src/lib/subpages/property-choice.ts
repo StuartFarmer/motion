@@ -1,3 +1,5 @@
+import { isPropertyUuid } from './property-model.ts';
+
 export type ChoiceKind = 'select' | 'multi-select' | 'status' | 'person';
 export const choiceColors = [
   'default',
@@ -160,9 +162,6 @@ export function validatesChoiceSettings(
   return new Set(names.values()).size === names.size;
 }
 
-const uuid =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
 export function acceptsChoice(
   kind: string,
   options: string[],
@@ -185,8 +184,6 @@ export function acceptsChoice(
   return (
     kind === 'person' &&
     (settings?.personLimit !== 1 || value.length <= 1) &&
-    value.every(
-      (id) => typeof id === 'string' && id.length === 36 && uuid.test(id),
-    )
+    value.every(isPropertyUuid)
   );
 }

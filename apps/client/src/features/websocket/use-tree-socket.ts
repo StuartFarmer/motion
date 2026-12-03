@@ -5,7 +5,10 @@ import { treeDataAtom } from "@/features/page/tree/atoms/tree-data-atom.ts";
 import { WebSocketEvent } from "@/features/websocket/types";
 import { SpaceTreeNode } from "@/features/page/tree/types.ts";
 import { treeModel } from "@/features/page/tree/model/tree-model";
-import { updateSpaceRoots } from "@/features/page/tree/utils/utils.ts";
+import {
+  insertCreatedPage,
+  updateSpaceRoots,
+} from "@/features/page/tree/utils/utils.ts";
 import localEmitter from "@/lib/local-emitter.ts";
 
 export const useTreeSocket = () => {
@@ -57,26 +60,16 @@ export const useTreeSocket = () => {
           }
           break;
         case "addTreeNode":
-          setTreeData((prev) => {
-            if (treeModel.find(prev, event.payload.data.id)) return prev;
-            const newParentId = event.payload.parentId as string | null;
-            return updateSpaceRoots(prev, event.spaceId, (roots) => {
-              let next = treeModel.insert(
+          setTreeData((prev) =>
+            updateSpaceRoots(prev, event.spaceId, (roots) =>
+              insertCreatedPage(
                 roots,
-                newParentId,
+                event.payload.parentId,
                 event.payload.data,
                 event.payload.index,
-              );
-              // Mirror the emitter: flip new parent's hasChildren to true so
-              // the chevron renders on the receiver.
-              if (newParentId) {
-                next = treeModel.update(next, newParentId, {
-                  hasChildren: true,
-                } as Partial<SpaceTreeNode>);
-              }
-              return next;
-            });
-          });
+              ),
+            ),
+          );
           break;
         case "moveTreeNode":
           setTreeData((prev) =>

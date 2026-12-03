@@ -28,7 +28,7 @@ import {
   usePageEditMode,
 } from "@/ee/page-verification";
 import { useTranslation } from "react-i18next";
-import { IContributor } from "@/features/page/types/page.types.ts";
+import type { IContributor, IPage } from "@/features/page/types/page.types.ts";
 import { PageEditMode } from "@/features/user/types/user.types.ts";
 import { useAsideTriggerProps } from "@/hooks/use-toggle-aside.tsx";
 import { DeletedPageBanner } from "@/features/page/trash/components/deleted-page-banner.tsx";
@@ -57,7 +57,7 @@ export interface FullEditorProps {
   pageId: string;
   slugId: string;
   title: string;
-  content: string;
+  content: IPage["content"];
   spaceId: string;
   spaceSlug: string;
   editable: boolean;
@@ -66,6 +66,8 @@ export interface FullEditorProps {
   canComment?: boolean;
   hasCover?: boolean;
   showToolbar: boolean;
+  fullPageWidth?: boolean;
+  isTablePage: boolean;
 }
 
 export function FullEditor({
@@ -81,12 +83,13 @@ export function FullEditor({
   canComment,
   hasCover,
   showToolbar,
+  fullPageWidth,
+  isTablePage,
 }: FullEditorProps) {
   const { t } = useTranslation();
   const handleImageLink = useImageLinkNavigation();
   const [user] = useAtom(userAtom);
   const { data: space } = useGetSpaceBySlugQuery(spaceSlug);
-  const fullPageWidth = user?.settings?.preferences?.fullPageWidth;
   const setCurrentPageEditMode = useSetAtom(currentPageEditModeAtom);
   const userPageEditMode =
     user?.settings?.preferences?.pageEditMode ?? PageEditMode.Edit;
@@ -114,7 +117,7 @@ export function FullEditor({
     <Container
       fluid={fullPageWidth}
       size={!fullPageWidth && 900}
-      className={classes.editor}
+      className={clsx(classes.editor, isTablePage && classes.tablePage)}
     >
       {showToolbar && !hasCover && (
         <div className={classes.toolbarSpacer} aria-hidden />
@@ -139,7 +142,7 @@ export function FullEditor({
         </Alert>
       )}
       <div className={classes.titleArea}>
-        {editable && !hasCover && (
+        {editable && !hasCover && !isTablePage && (
           <div className={clsx("print-hide", classes.coverRow)}>
             {isEditMode && !isCheckingLock && (
               <AddCoverButton slugId={slugId} className={classes.addCover} />
@@ -153,12 +156,15 @@ export function FullEditor({
           spaceSlug={spaceSlug}
           editable={editable}
         />
+        {isTablePage && <PageVerificationBadge readOnly={!editable} />}
       </div>
-      <PageByline
-        creator={creator}
-        contributors={contributors}
-        readOnly={!editable}
-      />
+      {!isTablePage && (
+        <PageByline
+          creator={creator}
+          contributors={contributors}
+          readOnly={!editable}
+        />
+      )}
       <div
         className={clsx(classes.documentBody, classes.documentReveal)}
         onClick={handleImageLink}

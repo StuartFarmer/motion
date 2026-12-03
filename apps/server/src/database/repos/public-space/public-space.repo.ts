@@ -120,37 +120,10 @@ export class PublicSpaceRepo {
 
   withUserSpaceRole(eb: ExpressionBuilder<DB, 'spaces'>, userId: string) {
     return eb
-      .selectFrom(
-        eb
-          .selectFrom('spaceMembers')
-          .select(['spaceMembers.role'])
-          .whereRef('spaceMembers.spaceId', '=', 'spaces.id')
-          .where('spaceMembers.userId', '=', userId)
-          .unionAll(
-            eb
-              .selectFrom('spaceMembers')
-              .innerJoin(
-                'groupUsers',
-                'groupUsers.groupId',
-                'spaceMembers.groupId',
-              )
-              .select(['spaceMembers.role'])
-              .whereRef('spaceMembers.spaceId', '=', 'spaces.id')
-              .where('groupUsers.userId', '=', userId),
-          )
-          .as('roles_union'),
-      )
-      .select('roles_union.role')
-      .orderBy(
-        sql`CASE roles_union.role
-            WHEN 'admin' THEN 3
-            WHEN 'writer' THEN 2
-            WHEN 'reader' THEN 1
-            ELSE 0
-           END`,
-        'desc',
-      )
-      .limit(1)
+      .selectFrom('effectiveSpaceMembers')
+      .select('role')
+      .whereRef('effectiveSpaceMembers.spaceId', '=', 'spaces.id')
+      .where('effectiveSpaceMembers.userId', '=', userId)
       .as('userRole');
   }
 

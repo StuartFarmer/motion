@@ -28,12 +28,16 @@ import { InjectKysely } from 'nestjs-kysely';
 import { sql } from 'kysely';
 import {
   acceptsDefinition,
+  acceptsPropertyValue,
   changePropertyKind,
   isChoiceProperty,
+  isLookupTarget,
+  isModelProperty,
   newChoices,
   convertPropertyValue,
   pageTitleProperty,
   propertyKinds,
+  type PropertyDefinition,
   type PropertyKind,
   type PropertySettings,
   type RecordProperty,
@@ -43,7 +47,19 @@ import { PageRepo } from '@docmost/db/repos/page/page.repo';
 import {
   validateDatabaseValue,
   columnAcceptsValues,
+  activeRelationIds,
+  dependentsAcceptKind,
+  lockModelSchema,
+  modelDependents,
 } from './services/database-value';
+import {
+  assertModelTable,
+  searchModelRecords,
+  visibleModelFields,
+  visibleModelTables,
+  visibleModelTargets,
+} from './services/database-model';
+import { resolveModelCells } from './services/database-model-cells';
 import { PagePermissionRepo } from '@docmost/db/repos/page/page-permission.repo';
 import {
   KyselyDB,
@@ -58,6 +74,15 @@ import { OAuthScope } from '../../common/decorators/oauth-scope.decorator';
 class DatabaseDto {
   @IsUUID() pageId: string;
   @IsOptional() @IsUUID() blockId?: string;
+}
+
+class ModelTargetDto extends DatabaseDto {
+  @IsUUID() targetPageId: string;
+  @IsUUID() targetBlockId: string;
+}
+
+class ModelRecordSearchDto extends ModelTargetDto {
+  @IsOptional() @IsString() @MaxLength(200) search?: string;
 }
 
 class PropertyDto extends DatabaseDto {
@@ -87,6 +112,15 @@ class CellDto extends PropertyDto {
 
 function cellScope(pageId: string, blockId: string, id: string) {
   return sql`database_id = ${pageId} AND block_id = ${blockId} AND property_id = ${id}`;
+}
+
+function isCellChange(current: unknown, requested: unknown, previous: unknown) {
+  if (isDeepStrictEqual(current, requested)) return false;
+  if (!isDeepStrictEqual(current, previous))
+    throw new ConflictException(
+      'This cell was edited. Cancel to see the latest value',
+    );
+  return true;
 }
 
 function columnValues(
@@ -139,57 +173,190 @@ export class TeamDatabaseController {
     return page;
   }
 
+  private async validateDefinition(
+    trx: KyselyTransaction,
+    user: User,
+    pageId: string,
+    blockId: string,
+    id: string,
+    definition: PropertyDefinition,
+  ) {
+    if (!acceptsDefinition(definition))
+      throw new BadRequestException(
+        'Invalid choices or settings for this property type',
+      );
+    const { kind, settings } = definition;
+    if (!isModelProperty(kind)) return;
+    const acl = this.permissions.canUserAccessPageExpression(user.id);
+    await assertModelTable(trx, user, pageId, blockId, acl);
+    if (kind === 'relation') {
+      await assertModelTable(
+        trx,
+        user,
+        settings.targetPageId,
+        settings.targetBlockId,
+        acl,
+      );
+      return;
+    }
+    const {
+      rows: [relation],
+    } = await sql<RecordProperty<'relation'>>`
+      SELECT settings FROM team_database_properties WHERE database_id = ${pageId}
+        AND block_id = ${blockId} AND id = ${settings.relationPropertyId} AND kind = 'relation'`.execute(
+      trx,
+    );
+    if (!relation || settings.relationPropertyId === id)
+      throw new BadRequestException('Choose a relation from this table');
+    const { targetPageId, targetBlockId } = relation.settings;
+    if (kind === 'rollup' && settings.operation === 'count') {
+      await assertModelTable(trx, user, targetPageId, targetBlockId, acl);
+      return;
+    }
+    const fields = await visibleModelFields(
+      trx,
+      user,
+      targetPageId,
+      targetBlockId,
+      acl,
+    );
+    const field = fields.find(
+      (field) => field.id === settings.targetPropertyId,
+    );
+    if (
+      !field ||
+      (pageId === targetPageId &&
+        blockId === targetBlockId &&
+        id === field.id) ||
+      (kind === 'lookup'
+        ? !isLookupTarget(field.kind)
+        : field.kind !== 'number')
+    )
+      throw new BadRequestException(
+        'Choose a compatible field from the related table',
+      );
+  }
+
   @Post('properties')
   @HttpCode(200)
   @OAuthScope('read')
   async read(@Body() dto: DatabaseDto, @AuthUser() user: User) {
     const parent = await this.authorize(dto.pageId, user, false);
     const blockId = dto.blockId?.toLowerCase() ?? parent.id;
-    const { rows: properties } = await sql<RecordProperty>`
-      SELECT id, name, kind, options, settings, revision FROM team_database_properties
-      WHERE database_id = ${parent.id} AND block_id = ${blockId} ORDER BY created_at, id
-    `.execute(this.db);
-    const titleProperty =
-      properties.find((p) => p.id === blockId) ?? pageTitleProperty(blockId);
-    const columns = properties.filter((p) => p.id !== blockId);
-    if (!columns.length)
-      return { titleProperty, properties: columns, cells: [] };
-    const { rows: cells } = await sql<{
-      recordId: string;
-      propertyId: string;
-      value: PropertyValue;
-    }>`
-      SELECT c.record_id, c.property_id, c.value FROM team_database_cells c
-      JOIN pages ON pages.id = c.record_id AND pages.parent_page_id = c.database_id
-      WHERE c.database_id = ${parent.id} AND c.block_id = ${blockId}
-        AND COALESCE(pages.team_database_id, pages.parent_page_id) = c.block_id AND pages.space_id = ${parent.spaceId}
-        AND pages.deleted_at IS NULL AND ${this.permissions.canUserAccessPageExpression(user.id)}
-    `.execute(this.db);
-    // Resolve only user IDs referenced by cells the viewer can read.
-    const personColumns = new Set(
-      columns.filter((p) => p.kind === 'person').map((p) => p.id),
-    );
-    const ids = [
-      ...new Set(
-        cells.flatMap((c) =>
-          personColumns.has(c.propertyId) && Array.isArray(c.value)
-            ? c.value
-            : [],
-        ),
-      ),
-    ];
-    const people = ids.length
-      ? (
-          await sql<{ id: string; name: string }>`
-      SELECT id, name FROM users WHERE workspace_id = ${parent.workspaceId}
-      AND deleted_at IS NULL AND id = ANY(${ids}::uuid[])`.execute(this.db)
-        ).rows
-      : [];
+    return this.db
+      .transaction()
+      .setIsolationLevel('repeatable read')
+      .execute(async (trx) => {
+        const { rows: properties } = await sql<RecordProperty>`
+        SELECT id, name, kind, options, settings, revision FROM team_database_properties
+        WHERE database_id = ${parent.id} AND block_id = ${blockId} ORDER BY created_at, id
+      `.execute(trx);
+        const titleProperty =
+          properties.find((p) => p.id === blockId) ??
+          pageTitleProperty(blockId);
+        const columns = properties.filter((p) => p.id !== blockId);
+        if (!columns.length)
+          return {
+            titleProperty,
+            properties: columns,
+            cells: [],
+            linkedRecords: {},
+          };
+        const acl = this.permissions.canUserAccessPageExpression(user.id);
+        const { rows } = await sql<{
+          recordId: string;
+          propertyId: string | null;
+          value: PropertyValue;
+        }>`
+        SELECT pages.id AS record_id, c.property_id, c.value FROM pages
+        LEFT JOIN team_database_cells c ON c.record_id = pages.id AND c.database_id = ${parent.id} AND c.block_id = ${blockId}
+        WHERE pages.parent_page_id = ${parent.id} AND pages.space_id = ${parent.spaceId}
+          AND pages.workspace_id = ${user.workspaceId}
+          AND COALESCE(pages.team_database_id, pages.parent_page_id) = ${blockId}
+          AND pages.deleted_at IS NULL AND ${acl}
+      `.execute(trx);
+        const {
+          properties: resolved,
+          cells,
+          linkedRecords,
+        } = await resolveModelCells(trx, user, acl, columns, rows);
+        // Resolve only user IDs referenced by cells the viewer can read.
+        const personColumns = new Set(
+          columns.filter((p) => p.kind === 'person').map((p) => p.id),
+        );
+        const ids = [
+          ...new Set(
+            cells.flatMap((c) =>
+              personColumns.has(c.propertyId) && Array.isArray(c.value)
+                ? c.value
+                : [],
+            ),
+          ),
+        ];
+        const people = ids.length
+          ? (
+              await sql<{ id: string; name: string }>`
+        SELECT id, name FROM users WHERE workspace_id = ${parent.workspaceId}
+        AND deleted_at IS NULL AND id = ANY(${ids}::uuid[])`.execute(trx)
+            ).rows
+          : [];
+        return {
+          titleProperty,
+          properties: resolved,
+          cells,
+          linkedRecords,
+          people: Object.fromEntries(people.map((p) => [p.id, p.name])),
+        };
+      });
+  }
+
+  @Post('model-tables')
+  @HttpCode(200)
+  @OAuthScope('read')
+  async modelTables(@Body() dto: DatabaseDto, @AuthUser() user: User) {
+    await this.authorize(dto.pageId, user, false);
     return {
-      titleProperty,
-      properties: columns,
-      cells,
-      people: Object.fromEntries(people.map((p) => [p.id, p.name])),
+      tables: await visibleModelTables(
+        this.db,
+        user,
+        this.permissions.canUserAccessPageExpression(user.id),
+      ),
+    };
+  }
+
+  @Post('model-fields')
+  @HttpCode(200)
+  @OAuthScope('read')
+  async modelFields(@Body() dto: ModelTargetDto, @AuthUser() user: User) {
+    await this.authorize(dto.pageId, user, false);
+    return {
+      properties: await visibleModelFields(
+        this.db,
+        user,
+        dto.targetPageId,
+        dto.targetBlockId,
+        this.permissions.canUserAccessPageExpression(user.id),
+      ),
+    };
+  }
+
+  @Post('model-records')
+  @HttpCode(200)
+  @OAuthScope('read')
+  async modelRecords(
+    @Body() dto: ModelRecordSearchDto,
+    @AuthUser() user: User,
+  ) {
+    await this.authorize(dto.pageId, user, false);
+    return {
+      records: await searchModelRecords(
+        this.db,
+        user,
+        dto.targetPageId,
+        dto.targetBlockId,
+        dto.search?.trim() ?? '',
+        this.permissions.canUserAccessPageExpression(user.id),
+      ),
     };
   }
 
@@ -214,16 +381,23 @@ export class TeamDatabaseController {
         cellScope(parent.id, blockId, dto.id),
       );
       const kinds: PropertyKind[] = [];
+      const dependents = await modelDependents(
+        trx,
+        parent.id,
+        blockId,
+        property.id,
+      );
       for (const kind of propertyKinds) {
         if (
           kind === property.kind ||
-          (await columnAcceptsValues(
-            trx,
-            parent.workspaceId,
-            property.kind,
-            changePropertyKind(property, kind),
-            rows,
-          ))
+          (dependentsAcceptKind(dependents, kind) &&
+            (await columnAcceptsValues(
+              trx,
+              parent.workspaceId,
+              property.kind,
+              changePropertyKind(property, kind),
+              rows,
+            )))
         )
           kinds.push(kind);
       }
@@ -243,6 +417,7 @@ export class TeamDatabaseController {
       throw new BadRequestException('Choose a different column name');
     const id = dto.id?.toLowerCase() ?? randomUUID();
     await this.db.transaction().execute(async (trx) => {
+      await lockModelSchema(trx, parent.workspaceId);
       const current = await this.pages.findById(parent.id, {
         trx,
         withLock: true,
@@ -262,45 +437,55 @@ export class TeamDatabaseController {
       );
       if (duplicate.rows.length)
         throw new ConflictException('A column already has this name');
-      if (!dto.id) {
-        const settings = dto.settings === undefined ? {} : dto.settings;
-        if (!acceptsDefinition({ kind: dto.kind, options, settings }))
-          throw new BadRequestException(
-            'Invalid choices or settings for this property type',
-          );
+      const old = dto.id
+        ? await storedProperty(trx, parent.id, blockId, id, dto.revision, true)
+        : undefined;
+      const settings: PropertySettings =
+        dto.settings === undefined
+          ? old?.kind === dto.kind
+            ? old.settings
+            : {}
+          : dto.settings;
+      const definition = { kind: dto.kind, options, settings };
+      await this.validateDefinition(
+        trx,
+        user,
+        parent.id,
+        blockId,
+        id,
+        definition,
+      );
+      if (!old) {
         await sql`INSERT INTO team_database_properties (database_id, block_id, id, name, kind, options, settings)
           VALUES (${parent.id}, ${blockId}, ${id}, ${name}, ${dto.kind}, ${JSON.stringify(options)}::text::jsonb, ${JSON.stringify(settings)}::text::jsonb)`.execute(
           trx,
         );
         return;
       }
-      const old = await storedProperty(
-        trx,
-        parent.id,
-        blockId,
-        id,
-        dto.revision,
-        true,
-      );
-      const settings: PropertySettings =
-        dto.settings === undefined
-          ? old.kind === dto.kind
-            ? old.settings
-            : {}
-          : dto.settings;
-      const definition = { kind: dto.kind, options, settings };
-      if (!acceptsDefinition(definition))
-        throw new BadRequestException(
-          'Invalid choices or settings for this property type',
-        );
+      const retarget =
+        old.kind === 'relation' &&
+        dto.kind === 'relation' &&
+        (settings.targetPageId !== old.settings.targetPageId ||
+          settings.targetBlockId !== old.settings.targetBlockId);
+      if (retarget || old.kind !== dto.kind) {
+        const dependents = await modelDependents(trx, parent.id, blockId, id);
+        if (
+          (retarget && dependents.length) ||
+          !dependentsAcceptKind(dependents, dto.kind)
+        )
+          throw new ConflictException('Update the dependent columns first');
+      }
       if (
+        retarget ||
         old.kind !== dto.kind ||
         old.options.some((option) => !options.includes(option)) ||
+        (dto.kind === 'relation' && settings.relationLimit === 1) ||
         (dto.kind === 'person' && settings?.personLimit === 1)
       ) {
         const scope = cellScope(parent.id, blockId, id);
         const { rows } = await columnValues(trx, scope);
         if (
+          (retarget && rows.length) ||
           !(await columnAcceptsValues(
             trx,
             parent.workspaceId,
@@ -347,16 +532,21 @@ export class TeamDatabaseController {
   @HttpCode(200)
   @OAuthScope('write')
   async remove(@Body() dto: PropertyDto, @AuthUser() user: User) {
-    await this.authorize(dto.pageId, user, true);
-    const blockId = (dto.blockId ?? dto.pageId).toLowerCase();
-    if (dto.id.toLowerCase() === blockId)
+    const parent = await this.authorize(dto.pageId, user, true);
+    const blockId = dto.blockId?.toLowerCase() ?? parent.id;
+    const id = dto.id.toLowerCase();
+    if (id === blockId)
       throw new BadRequestException('The page title column is required');
-    const { rows } = await sql`DELETE FROM team_database_properties
-      WHERE database_id = ${dto.pageId} AND block_id = ${blockId} AND id = ${dto.id} AND revision = ${dto.revision} RETURNING id`.execute(
-      this.db,
-    );
-    if (!rows.length)
-      throw new ConflictException('Column changed. Reopen its settings');
+    await this.db.transaction().execute(async (trx) => {
+      await lockModelSchema(trx, parent.workspaceId);
+      await storedProperty(trx, parent.id, blockId, id, dto.revision, true);
+      if ((await modelDependents(trx, parent.id, blockId, id)).length)
+        throw new ConflictException('Update the dependent columns first');
+      await sql`DELETE FROM team_database_properties
+        WHERE database_id = ${parent.id} AND block_id = ${blockId} AND id = ${id}`.execute(
+        trx,
+      );
+    });
   }
 
   @Post('set-cell')
@@ -414,19 +604,54 @@ export class TeamDatabaseController {
         trx,
       );
       const stored = cell?.value ?? null;
-      if (isDeepStrictEqual(stored, dto.value)) return;
-      if (!isDeepStrictEqual(stored, dto.previous))
-        throw new ConflictException(
-          'This cell was edited. Cancel to see the latest value',
+      let value = dto.value;
+      if (property.kind === 'relation') {
+        const links = Array.isArray(dto.value) ? dto.value : [];
+        const before = Array.isArray(stored) ? stored : [];
+        const { targetPageId, targetBlockId } = property.settings;
+        const records = await visibleModelTargets(
+          trx,
+          user,
+          targetPageId,
+          targetBlockId,
+          [...new Set([...before, ...links])],
+          this.permissions.canUserAccessPageExpression(user.id),
         );
-      if (dto.value === null) {
+        const visible = new Set(records.map(({ id }) => id));
+        if (links.some((id) => !visible.has(id)))
+          throw new BadRequestException(
+            'Choose available records from the related table',
+          );
+        const currentLinks = before.filter((id) => visible.has(id));
+        const change = isCellChange(
+          currentLinks,
+          links,
+          dto.previous === null ? [] : dto.previous,
+        );
+        const hidden = await activeRelationIds(
+          trx,
+          user.workspaceId,
+          property.settings,
+          before.filter((id) => !visible.has(id)),
+        );
+        const merged = change
+          ? [...links, ...before.filter((id) => hidden.has(id))]
+          : before.filter((id) => visible.has(id) || hidden.has(id));
+        if (!acceptsPropertyValue(property, merged))
+          throw new BadRequestException(
+            'The selection exceeds the relation limit',
+          );
+        value = merged.length ? merged : null;
+        if (isDeepStrictEqual(stored, value)) return;
+      } else if (!isCellChange(stored, value, dto.previous)) return;
+      if (value === null) {
         await sql`DELETE FROM team_database_cells WHERE database_id = ${parent.id} AND block_id = ${blockId}
           AND property_id = ${dto.id} AND record_id = ${record.id}`.execute(
           trx,
         );
       } else {
         await sql`INSERT INTO team_database_cells (database_id, block_id, property_id, record_id, value)
-          VALUES (${parent.id}, ${blockId}, ${dto.id}, ${record.id}, ${JSON.stringify(dto.value)}::text::jsonb)
+          VALUES (${parent.id}, ${blockId}, ${dto.id}, ${record.id}, ${JSON.stringify(value)}::text::jsonb)
           ON CONFLICT (database_id, block_id, property_id, record_id) DO UPDATE SET value = excluded.value`.execute(
           trx,
         );

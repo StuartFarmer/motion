@@ -1,5 +1,7 @@
 import {
   IsOptional,
+  IsBoolean,
+  IsUUID,
   IsString,
   Matches,
   MaxLength,
@@ -17,6 +19,19 @@ export class CreateSpaceDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  @IsOptional()
+  @IsUUID()
+  projectId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  inheritProjectAccess?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  icon?: string;
 
   @MinLength(2)
   @MaxLength(100)

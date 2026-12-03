@@ -134,7 +134,9 @@ export class FavoriteController {
         dto.templateId,
         workspaceId,
       );
-      if (!template) throw new NotFoundException('Template not found');
+      if (!template || (!template.spaceId && user.isSpaceGuest)) {
+        throw new NotFoundException('Template not found');
+      }
       if (template.spaceId) {
         await this.validateSpaceAccess(user.id, template.spaceId);
       }

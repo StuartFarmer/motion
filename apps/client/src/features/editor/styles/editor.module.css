@@ -13,6 +13,26 @@
     }
 }
 
+.tablePage {
+    .titleArea {
+        display: flex;
+        align-items: center;
+        padding-right: var(--mantine-spacing-md);
+        margin-bottom: var(--mantine-spacing-xs);
+    }
+
+    .titleArea :global(.page-title) {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .titleArea :global(.ProseMirror h1),
+    .loadingTitle {
+        font-size: 1.625rem;
+        margin-bottom: 0;
+    }
+}
+
 .coverRow {
     display: flex;
     align-items: center;

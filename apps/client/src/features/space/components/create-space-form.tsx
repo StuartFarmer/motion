@@ -1,4 +1,13 @@
-import { Group, Box, Button, TextInput, Stack, Textarea, Text } from "@mantine/core";
+import {
+  Group,
+  Box,
+  Button,
+  TextInput,
+  Stack,
+  Textarea,
+  Text,
+  NativeSelect,
+} from "@mantine/core";
 import React, { useEffect } from "react";
 import { useForm } from "@mantine/form";
 import { zod4Resolver } from "mantine-form-zod-resolver";
@@ -8,6 +17,9 @@ import { useCreateSpaceMutation } from "@/features/space/queries/space-query.ts"
 import { computeSpaceSlug } from "@/lib";
 import { getSpaceUrl } from "@/lib/config.ts";
 import { useTranslation } from "react-i18next";
+import EmojiPicker from "@/components/ui/emoji-picker";
+import { IconFolders } from "@tabler/icons-react";
+import { Project } from "@/features/project/project-query";
 
 const formSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -21,10 +33,19 @@ const formSchema = z.object({
       "Space slug must start with a letter or number and may contain hyphens and underscores",
     ),
   description: z.string().max(500),
+  projectId: z.string().min(1),
+  icon: z.string(),
+  access: z.enum(["project", "restricted"]),
 });
 type FormValues = z.infer<typeof formSchema>;
 
-export function CreateSpaceForm() {
+export function CreateSpaceForm({
+  projects,
+  onCreated,
+}: {
+  projects: Project[];
+  onCreated?: () => void;
+}) {
   const { t } = useTranslation();
   const createSpaceMutation = useCreateSpaceMutation();
   const navigate = useNavigate();
@@ -36,6 +57,9 @@ export function CreateSpaceForm() {
       name: "",
       slug: "",
       description: "",
+      projectId: projects[0]?.id ?? "",
+      icon: "",
+      access: "project",
     },
   });
 
@@ -54,19 +78,23 @@ export function CreateSpaceForm() {
     }
   }, [form.values.name]);
 
-  const handleSubmit = async (data: {
-    name?: string;
-    slug?: string;
-    description?: string;
-  }) => {
-    const spaceData = {
-      name: data.name,
-      slug: data.slug,
-      description: data.description,
-    };
-
-    const createdSpace = await createSpaceMutation.mutateAsync(spaceData);
-    navigate(getSpaceUrl(createdSpace.slug));
+  const handleSubmit = (data: FormValues) => {
+    createSpaceMutation.mutate(
+      {
+        name: data.name,
+        slug: data.slug,
+        description: data.description,
+        projectId: data.projectId,
+        icon: data.icon || undefined,
+        inheritProjectAccess: data.access === "project",
+      },
+      {
+        onSuccess: (space) => {
+          onCreated?.();
+          navigate(getSpaceUrl(space.slug));
+        },
+      },
+    );
   };
 
   function handleValidationFailure(errors: Record<string, unknown>) {
@@ -89,16 +117,42 @@ export function CreateSpaceForm() {
             {t("* indicates required fields")}
           </Text>
           <Stack>
-            <TextInput
-              withAsterisk
-              id="name"
-              label={t("Space name")}
-              placeholder={t("e.g Product Team")}
-              variant="filled"
-              data-autofocus
-              errorProps={{ role: "alert" }}
-              {...form.getInputProps("name")}
+            <NativeSelect
+              id="projectId"
+              required
+              label={t("Project")}
+              data={projects.map((project) => ({
+                value: project.id,
+                label: project.name,
+              }))}
+              {...form.getInputProps("projectId")}
             />
+            <Group gap="sm" align="end" wrap="nowrap">
+              <EmojiPicker
+                readOnly={false}
+                icon={form.values.icon || <IconFolders size={20} />}
+                onEmojiSelect={(emoji) =>
+                  form.setFieldValue("icon", emoji.native)
+                }
+                removeEmojiAction={
+                  form.values.icon
+                    ? () => form.setFieldValue("icon", "")
+                    : undefined
+                }
+                actionIconProps={{ size: "lg", variant: "default" }}
+              />
+              <TextInput
+                withAsterisk
+                id="name"
+                label={t("Space name")}
+                placeholder={t("e.g Product Team")}
+                variant="filled"
+                flex={1}
+                data-autofocus
+                errorProps={{ role: "alert" }}
+                {...form.getInputProps("name")}
+              />
+            </Group>
 
             <TextInput
               withAsterisk
@@ -121,10 +175,30 @@ export function CreateSpaceForm() {
               errorProps={{ role: "alert" }}
               {...form.getInputProps("description")}
             />
+            <NativeSelect
+              id="access"
+              label={t("General access")}
+              description={
+                form.values.access === "project"
+                  ? t(
+                      "Project members inherit their project role in this space.",
+                    )
+                  : t(
+                      "Only you can access this space until you invite someone.",
+                    )
+              }
+              data={[
+                { value: "project", label: t("Open to project") },
+                { value: "restricted", label: t("Private") },
+              ]}
+              {...form.getInputProps("access")}
+            />
           </Stack>
 
           <Group justify="flex-end" mt="md">
-            <Button type="submit">{t("Create")}</Button>
+            <Button type="submit" loading={createSpaceMutation.isPending}>
+              {t("Create space")}
+            </Button>
           </Group>
         </form>
       </Box>

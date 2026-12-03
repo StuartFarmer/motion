@@ -66,14 +66,12 @@ export class PageAccessService {
     const { hasAnyRestriction, canAccess, canEdit } =
       await this.pagePermissionRepo.canUserEditPage(user.id, page.id);
 
-    if (hasAnyRestriction && !canAccess) {
+    if (!canAccess) {
       throw new ForbiddenException();
     }
 
     return {
-      canEdit: hasAnyRestriction
-        ? canEdit
-        : ability.can(SpaceCaslAction.Edit, SpaceCaslSubject.Page),
+      canEdit,
       hasRestriction: hasAnyRestriction,
     };
   }
@@ -97,16 +95,8 @@ export class PageAccessService {
     const { hasAnyRestriction, canEdit } =
       await this.pagePermissionRepo.canUserEditPage(user.id, page.id);
 
-    if (hasAnyRestriction) {
-      // Page has restrictions - use page-level permission
-      if (!canEdit) {
-        throw new ForbiddenException();
-      }
-    } else {
-      // No restrictions - use space-level permission
-      if (ability.cannot(SpaceCaslAction.Edit, SpaceCaslSubject.Page)) {
-        throw new ForbiddenException();
-      }
+    if (!canEdit) {
+      throw new ForbiddenException();
     }
 
     return { hasRestriction: hasAnyRestriction };

@@ -133,6 +133,7 @@ export function useCreateSpaceMutation() {
   return useMutation<ISpace, Error, Partial<ISpace>>({
     mutationFn: (data) => createSpace(data),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
       queryClient.invalidateQueries({
         queryKey: ["spaces"],
       });
@@ -168,6 +169,7 @@ export function useUpdateSpaceMutation() {
     mutationFn: (data) => updateSpace(data),
     onSuccess: (data, variables) => {
       notifications.show({ message: t("Space updated successfully") });
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
 
       const space = queryClient.getQueryData([
         "space",
@@ -267,6 +269,7 @@ export function usePermanentlyDeleteSpaceMutation() {
 }
 
 const ARCHIVE_REFRESHED_QUERIES = [
+  "projects",
   "spaces",
   "recent-changes",
   "favorites",
@@ -375,6 +378,8 @@ export function useAddSpaceMemberMutation() {
     mutationFn: (data) => addSpaceMember(data),
     onSuccess: (data, variables) => {
       notifications.show({ message: t("Members added successfully") });
+      queryClient.invalidateQueries({ queryKey: ["project-access"] });
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
       queryClient.invalidateQueries({
         queryKey: ["spaceMembers", variables.spaceId],
       });
@@ -396,6 +401,8 @@ export function useRemoveSpaceMemberMutation() {
     mutationFn: (data) => removeSpaceMember(data),
     onSuccess: (data, variables) => {
       notifications.show({ message: t("Member removed successfully") });
+      queryClient.invalidateQueries({ queryKey: ["project-access"] });
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
       queryClient.invalidateQueries({
         queryKey: ["spaceMembers", variables.spaceId],
       });
@@ -417,6 +424,8 @@ export function useChangeSpaceMemberRoleMutation() {
     mutationFn: (data) => changeMemberRole(data),
     onSuccess: (data, variables) => {
       notifications.show({ message: t("Member role updated successfully") });
+      queryClient.invalidateQueries({ queryKey: ["project-access"] });
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
       // due to pagination levels, change in cache instead
       queryClient.refetchQueries({
         queryKey: ["spaceMembers", variables.spaceId],

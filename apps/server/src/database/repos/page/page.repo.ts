@@ -21,6 +21,10 @@ import { recentlyUpdatedFilter } from './recently-updated-filter';
 import { PagePermissionRepo } from './page-permission.repo';
 import { UserRecentPageActivity } from '../../../core/user/user.types';
 
+// Only top-level database blocks marked as full pages get a sidebar table entry.
+export const fullPageTableFlag = sql<boolean>`coalesce(pages.content @?
+  'strict $.content[*] ? (@.type == "subpages" && @.attrs.fullPage == true && (@.attrs.layout == "table" || @.attrs.layout == "board"))', false)`.as('isFullPageTable');
+
 @Injectable()
 export class PageRepo {
   constructor(
@@ -67,6 +71,7 @@ export class PageRepo {
       includeContributors?: boolean;
       includeDeletedBy?: boolean;
       includeHasChildren?: boolean;
+      includeTableKind?: boolean;
       withLock?: boolean;
       trx?: KyselyTransaction;
     },
@@ -76,6 +81,7 @@ export class PageRepo {
     let query = db
       .selectFrom('pages')
       .select(this.baseFields)
+      .$if(opts?.includeTableKind, (qb) => qb.select(fullPageTableFlag))
       .$if(opts?.includeContent, (qb) => qb.select('content'))
       .$if(opts?.includeContentForEditCheck, (qb) =>
         qb.select(sql<boolean>`ydoc is not null`.as('hasStoredYdoc'))
@@ -214,7 +220,7 @@ export class PageRepo {
     const result = await db
       .insertInto('pages')
       .values(insertablePage)
-      .returning(this.baseFields)
+      .returning([...this.baseFields, fullPageTableFlag])
       .executeTakeFirst();
 
     this.eventEmitter.emit(EventName.PAGE_CREATED, {

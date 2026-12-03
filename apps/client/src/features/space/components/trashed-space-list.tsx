@@ -112,6 +112,7 @@ export default function TrashedSpaceList({
                       <CustomAvatar
                         color="initials"
                         avatarUrl={space.logo}
+                        children={space.icon}
                         type={AvatarIconType.SPACE_ICON}
                         variant="filled"
                         name={space.name}

@@ -25,6 +25,7 @@ import {
   IconCursorText,
   IconMenu4,
   IconPageBreak,
+  IconFilePlus,
   IconCalendar,
   IconCalendarMonth,
   IconClock,
@@ -92,6 +93,14 @@ const CommandGroups: SlashMenuGroupedItemsType = {
           .toggleNode("paragraph", "paragraph")
           .run();
       },
+    },
+    {
+      title: "Page",
+      description: "Create a child page",
+      searchTerms: ["subpage", "child page", "new page"],
+      icon: IconFilePlus,
+      disable: (editor) => !editor.storage?.createLinkedPage,
+      command: ({ editor, range }) => void editor.storage.createLinkedPage?.(range),
     },
     {
       title: "Placeholder text",

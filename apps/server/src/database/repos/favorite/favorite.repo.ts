@@ -167,17 +167,9 @@ export class FavoriteRepo {
     const db = dbOrTx(this.db, trx);
 
     const usersWithAccess = db
-      .selectFrom('spaceMembers')
+      .selectFrom('effectiveSpaceMembers')
       .select('userId')
-      .where('spaceId', '=', spaceId)
-      .where('userId', 'is not', null)
-      .union(
-        db
-          .selectFrom('spaceMembers')
-          .innerJoin('groupUsers', 'groupUsers.groupId', 'spaceMembers.groupId')
-          .select('groupUsers.userId')
-          .where('spaceMembers.spaceId', '=', spaceId),
-      );
+      .where('spaceId', '=', spaceId);
 
     await db
       .deleteFrom('favorites')
@@ -260,7 +252,15 @@ export class FavoriteRepo {
               .where('templates.deletedAt', 'is', null)
               .where((e: any) =>
                 e.or([
-                  e('templates.spaceId', 'is', null),
+                  e.and([
+                    e('templates.spaceId', 'is', null),
+                    e.exists(
+                      e.selectFrom('users')
+                        .select('users.id')
+                        .where('users.id', '=', userId)
+                        .where('users.isSpaceGuest', '=', false),
+                    ),
+                  ]),
                   e('templates.spaceId', 'in', spaceIds),
                 ]),
               ),
