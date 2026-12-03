@@ -318,9 +318,6 @@ function PropertySettings({
     property ?? { kind: "text", options: [] },
   );
   const { kind, options: choices, settings = {} } = definition;
-  function setSettings(settings: Settings) {
-    setDefinition({ ...definition, settings });
-  }
   const [pane, setPane] = useState<"main" | "types" | "delete">(
     property ? "main" : "types",
   );
@@ -544,50 +541,13 @@ function PropertySettings({
           </div>
         )}
         {!isTitle && pane !== "delete" && (!property || pane === "main") && (
-          <>
-            {(isChoiceProperty(kind) || kind === "person") && (
-              <ChoicePropertySettings
-                key={kind}
-                kind={kind}
-                options={choices}
-                settings={settings}
-                onChange={(options, config) => {
-                  setDefinition({ kind, options, settings: config });
-                }}
-              />
-            )}
-            {propertyTypes[kind].atom === "datetime" && (
-              <DatePropertySettings
-                settings={settings}
-                onChange={setSettings}
-              />
-            )}
-            {kind === "number" && (
-              <NumberPropertySettings
-                settings={settings}
-                onChange={setSettings}
-              />
-            )}
-            {isModelProperty(kind) && (
-              <ModelPropertySettings
-                pageId={pageId}
-                blockId={blockId}
-                kind={kind}
-                settings={settings}
-                properties={properties.filter((p) => p.id !== property?.id)}
-                onChange={setSettings}
-              />
-            )}
-            {kind === "url" && (
-              <Checkbox
-                label={t("Show full URL")}
-                checked={!!settings.showFullUrl}
-                onChange={(event) =>
-                  setSettings({ showFullUrl: event.currentTarget.checked })
-                }
-              />
-            )}
-          </>
+          <PropertyDefinitionSettings
+            pageId={pageId}
+            blockId={blockId}
+            definition={definition}
+            properties={properties.filter((p) => p.id !== property?.id)}
+            setDefinition={setDefinition}
+          />
         )}
         {save.isError && (
           <Text role="alert" c="red">
@@ -636,6 +596,65 @@ function PropertySettings({
         )}
       </Stack>
     </form>
+  );
+}
+
+export function PropertyDefinitionSettings({
+  pageId,
+  blockId,
+  definition,
+  properties,
+  setDefinition,
+}: {
+  pageId: string;
+  blockId: string;
+  definition: PropertyDefinition;
+  properties: RecordProperty[];
+  setDefinition: (next: PropertyDefinition) => void;
+}) {
+  const { t } = useTranslation();
+  const { kind, settings = {}, options: choices } = definition;
+  const setSettings = (settings: Settings) =>
+    setDefinition({ ...definition, settings });
+  return (
+    <>
+      {(isChoiceProperty(kind) || kind === "person") && (
+        <ChoicePropertySettings
+          key={kind}
+          kind={kind}
+          options={choices}
+          settings={settings}
+          onChange={(options, config) => {
+            setDefinition({ kind, options, settings: config });
+          }}
+        />
+      )}
+      {propertyTypes[kind].atom === "datetime" && (
+        <DatePropertySettings settings={settings} onChange={setSettings} />
+      )}
+      {kind === "number" && (
+        <NumberPropertySettings settings={settings} onChange={setSettings} />
+      )}
+      {isModelProperty(kind) && (
+        <ModelPropertySettings
+          pageId={pageId}
+          blockId={blockId}
+          kind={kind}
+          settings={settings}
+          properties={properties}
+          onChange={setSettings}
+        />
+      )}
+      {kind === "url" && (
+        <Checkbox
+          label={t("Show full URL")}
+          checked={!!settings.showFullUrl}
+          onChange={(event) =>
+            setSettings({ showFullUrl: event.currentTarget.checked })
+          }
+        />
+      )}
+    </>
   );
 }
 
@@ -710,27 +729,25 @@ export function PropertyContent({
 }
 
 export function PropertyCell({
+  onCommit,
   pageId,
   blockId,
-  recordId,
   title,
   property,
   value,
   editable,
   people,
   linkedRecords = {},
-  refresh,
 }: {
   pageId: string;
   blockId: string;
-  recordId: string;
+  onCommit: (next: PropertyValue, previous: PropertyValue) => Promise<void>;
   title: string;
   property: RecordProperty;
   value: PropertyValue;
   editable: boolean;
   linkedRecords?: LinkedRecords;
   people?: Record<string, string>;
-  refresh: () => Promise<unknown>;
 }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
@@ -761,17 +778,7 @@ export function PropertyCell({
         people={people}
         label={label}
         close={() => setEditing(false)}
-        commit={async (next, previous) => {
-          await setDatabaseCell(
-            pageId,
-            blockId,
-            recordId,
-            property,
-            next,
-            previous,
-          );
-          await refresh();
-        }}
+        commit={onCommit}
       />
     );
   }
