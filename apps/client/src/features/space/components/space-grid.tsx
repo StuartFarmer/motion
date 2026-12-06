@@ -5,10 +5,10 @@ import {
   prefetchSpacesPage,
   useGetSpacesQuery,
 } from "@/features/space/queries/space-query.ts";
-import { getSpaceUrl } from "@/lib/config.ts";
 import { Link } from "react-router-dom";
 import classes from "./space-grid.module.css";
 import { formatMemberCount } from "@/lib";
+import { useSpaceDestination } from "@/features/space/last-space-page";
 import { useTranslation } from "react-i18next";
 import { IconArrowRight } from "@tabler/icons-react";
 import { CustomAvatar } from "@/components/ui/custom-avatar.tsx";
@@ -17,6 +17,7 @@ import StarButton from "@/features/favorite/components/star-button";
 import { useFavoriteIds } from "@/features/favorite/queries/favorite-query";
 
 export default function SpaceGrid() {
+  const spaceDestination = useSpaceDestination();
   const { t } = useTranslation();
   const { data, isLoading } = useGetSpacesQuery({ limit: 10 });
   const spaceFavoriteIds = useFavoriteIds("space");
@@ -27,7 +28,7 @@ export default function SpaceGrid() {
       p="xs"
       radius="md"
       component={Link}
-      to={getSpaceUrl(space.slug)}
+      to={spaceDestination(space)}
       onMouseEnter={() => prefetchSpace(space.slug, space.id)}
       className={classes.card}
       withBorder

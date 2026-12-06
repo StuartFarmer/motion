@@ -19,6 +19,8 @@ import { SpaceSidebar } from "./space-sidebar";
 const create = vi.hoisted(() => vi.fn());
 const space = vi.hoisted(() => ({
   id: "team-id",
+  name: "Team",
+  projectId: null as string | null,
   slug: "team",
   archivedAt: null as string | null,
   membership: { permissions: [{ action: "manage", subject: "page" }] },
@@ -39,15 +41,14 @@ vi.mock("@/features/page/components/page-import-modal", () => ({
 vi.mock("@/features/space/components/settings-modal", () => ({
   default: () => null,
 }));
-vi.mock("@/features/project/components/project-navigation", () => ({
-  ProjectNavigation: () => null,
-}));
 vi.mock("@/features/page/tree/components/space-tree-node-menu", () => ({
   NodeMenu: () => null,
 }));
 vi.mock("@/components/ui/emoji-picker", () => ({ default: () => null }));
 vi.mock("@/lib/config", () => ({
+  getAvatarUrl: () => undefined,
   getSpaceUrl: (slug: string) => "/s/" + slug,
+  getProjectUrl: (id: string) => "/projects/" + id,
   isBetaPublicSpaces: () => false,
   isCloud: () => false,
 }));
@@ -66,6 +67,7 @@ vi.mock("react-i18next", () => ({
 beforeEach(() => {
   space.membership.permissions = [{ action: "manage", subject: "page" }];
   space.archivedAt = null;
+  space.projectId = null;
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener() {},
@@ -288,3 +290,10 @@ it.each(["reader", "archived"])(
     ).toBeNull();
   },
 );
+
+it("keeps the space identity and back control out of the content sidebar", () => {
+  space.projectId = "atlas";
+  renderSidebar();
+  expect(screen.queryByRole("heading", { name: "Team" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Back to project" })).toBeNull();
+});

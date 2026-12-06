@@ -1,4 +1,11 @@
-import { useParams, useSearchParams } from "react-router-dom";
+import {
+  Navigate,
+  useLocation,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
+import { isAxiosError } from "axios";
+import { useRememberSpacePage } from "@/features/space/last-space-page";
 import { usePageQuery } from "@/features/page/queries/page-query";
 import { FullEditor } from "@/features/editor/full-editor";
 import { PagesByLabelContext } from "@/features/editor/components/pages-by-label/pages-by-label-context";
@@ -21,7 +28,7 @@ import { ErrorBoundary } from "react-error-boundary";
 import { BasePageView } from "@/ee/base/components/base-view";
 import { useHasFeature } from "@/ee/hooks/use-feature";
 import { Feature } from "@/ee/features";
-import { getPageTitle } from "@/features/page/page.utils";
+import { buildPageUrl, getPageTitle } from "@/features/page/page.utils";
 import { DocumentTitle } from "@/components/ui/document-title.tsx";
 import { useExportDisabled } from "@/ee/security/hooks/use-export-disabled.ts";
 import { useDisablePrint } from "@/ee/security/hooks/use-disable-print.ts";
@@ -66,6 +73,7 @@ export default function Page() {
 function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
   const { t } = useTranslation();
   const { spaceSlug } = useParams();
+  const location = useLocation();
   const pageId = extractPageSlugId(pageSlug);
   const [params] = useSearchParams();
   const {
@@ -77,6 +85,19 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
   usePageEditLockCheck(page?.id ?? pageId);
   const spaceQuery = useGetSpaceBySlugQuery(page?.space?.slug ?? spaceSlug);
   const { data: space } = spaceQuery;
+  const unavailable =
+    !!page?.deletedAt ||
+    (isAxiosError(pageError) &&
+      [403, 404].includes(pageError.response?.status));
+  useRememberSpacePage(
+    space?.id,
+    unavailable
+      ? pageId
+      : !pageError && page?.spaceId === space?.id
+        ? page?.slugId
+        : undefined,
+    unavailable,
+  );
   const { exportDisabledLabel } = useExportDisabled(page?.space?.slug);
   useDisablePrint(exportDisabledLabel);
   const setAsideState = useSetAtom(asideStateAtom);
@@ -116,6 +137,19 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
       <PageLoadError
         error={pageError ?? spaceQuery.error}
         onRetry={pageError || !page ? refetchPage : spaceQuery.refetch}
+      />
+    );
+  }
+
+  if (page.space?.slug && spaceSlug !== page.space.slug) {
+    return (
+      <Navigate
+        replace
+        to={{
+          pathname: buildPageUrl(page.space.slug, page.slugId, page.title),
+          search: location.search,
+          hash: location.hash,
+        }}
       />
     );
   }

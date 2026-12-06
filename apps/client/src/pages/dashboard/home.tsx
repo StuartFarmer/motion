@@ -14,10 +14,11 @@ import HomeAiPrompt from "@/features/home/components/home-ai-prompt";
 import { useTranslation } from "react-i18next";
 import { DocumentTitle } from "@/components/ui/document-title.tsx";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { useSpaceDestination } from "@/features/space/last-space-page";
 import { SpaceAvatar } from "@/features/space/components/space-avatar";
 import { useProjects } from "@/features/project/project-query";
 import CreateSpaceModal from "@/features/space/components/create-space-modal";
-import { getProjectUrl, getSpaceUrl } from "@/lib/config";
+import { getProjectUrl } from "@/lib/config";
 
 export default function Home() {
   const { t } = useTranslation();
@@ -43,6 +44,7 @@ export default function Home() {
 }
 
 function ProjectHome({ projectId }: { projectId: string }) {
+  const spaceDestination = useSpaceDestination();
   const { t } = useTranslation();
   const projects = useProjects();
   const project = projects.data?.find((item) => item.id === projectId);
@@ -73,7 +75,7 @@ function ProjectHome({ projectId }: { projectId: string }) {
             <NavLink
               key={space.id}
               component={Link}
-              to={getSpaceUrl(space.slug)}
+              to={spaceDestination(space)}
               label={space.name}
               leftSection={<SpaceAvatar {...space} />}
             />

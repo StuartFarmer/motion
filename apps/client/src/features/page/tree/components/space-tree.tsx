@@ -1,16 +1,17 @@
-import { useAtom } from "jotai";
+import { useAtom, useStore } from "jotai";
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Group, Text } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
+import { getApiErrorMessage } from "@/lib/api-error";
 import {
   fetchAllAncestorChildren,
   useGetRootSidebarPagesQuery,
@@ -22,7 +23,6 @@ import { openTreeNodesAtom } from "@/features/page/tree/atoms/open-tree-nodes-at
 import { useTreeMutation } from "@/features/page/tree/hooks/use-tree-mutation.ts";
 import {
   buildTree,
-  buildTreeWithChildren,
   findPageInTree,
   mergeRootTrees,
   spaceRoots,
@@ -32,7 +32,6 @@ import { SpaceTreeNode } from "@/features/page/tree/types.ts";
 import { getPageTitle } from "@/features/page/page.utils";
 import { treeModel } from "@/features/page/tree/model/tree-model";
 import { getPageBreadcrumbs } from "@/features/page/services/page-service.ts";
-import { IPage } from "@/features/page/types/page.types.ts";
 import { extractPageSlugId } from "@/lib";
 import { DocTree, type RenderRowProps } from "./doc-tree";
 import { SpaceTreeRow } from "./space-tree-row";
@@ -54,6 +53,7 @@ export default function SpaceTree({
   const { t } = useTranslation();
   const location = useLocation();
   const { pageSlug } = useParams();
+  const store = useStore();
   const [data, setData] = useAtom(treeDataAtom);
   const { handleMove } = useTreeMutation(spaceId);
   const {
@@ -69,8 +69,6 @@ export default function SpaceTree({
     pathname: string;
   }>();
   const [isDataLoaded, setIsDataLoaded] = useState(false);
-  const spaceIdRef = useRef(spaceId);
-  spaceIdRef.current = spaceId;
   const pageId = extractPageSlugId(pageSlug);
   const { data: currentPage } = usePageQuery({ pageId });
 
@@ -144,100 +142,116 @@ export default function SpaceTree({
     setIsDataLoaded(true);
   }, [pagesData, hasNextPage, spaceId]);
 
-  useEffect(() => {
-    const effectSpaceId = spaceId;
-
-    const fetchData = async () => {
-      if (isDataLoaded && currentPage) {
-        // check if pageId node is present in the tree
-        const node = treeModel.find(data, currentPage.id);
-        if (node) {
-          // if node is found, no need to traverse its ancestors
-          return;
-        }
-
-        // if not found, fetch and build its ancestors and their children
-        if (!currentPage.id) return;
-        const ancestors = await getPageBreadcrumbs(currentPage.id);
-
-        if (spaceIdRef.current !== effectSpaceId) return;
-
-        if (ancestors && ancestors.length > 1) {
-          let flatTreeItems = [...buildTree(ancestors)];
-
-          const fetchAndUpdateChildren = async (ancestor: IPage) => {
-            // we don't want to fetch the children of the opened page
-            if (ancestor.id === currentPage.id) return;
-            const children = await fetchAllAncestorChildren({
-              pageId: ancestor.id,
-              spaceId: ancestor.spaceId,
+  const loadExpanded = useCallback(
+    async function loadNodes(nodes: SpaceTreeNode[], signal?: AbortSignal) {
+      await Promise.all(
+        nodes.map(async (node) => {
+          if (
+            signal?.aborted ||
+            !node.hasChildren ||
+            !store.get(openTreeNodesAtom)[node.id]
+          )
+            return;
+          let children = node.children;
+          if (!children?.length) {
+            children = await fetchAllAncestorChildren({
+              pageId: node.id,
+              spaceId: node.spaceId,
             });
-
-            flatTreeItems = [
-              ...flatTreeItems,
-              ...children.filter(
-                (child) => !flatTreeItems.some((item) => item.id === child.id),
-              ),
-            ];
-          };
-
-          const fetchPromises = ancestors.map((ancestor) =>
-            fetchAndUpdateChildren(ancestor),
-          );
-
-          Promise.all(fetchPromises).then(() => {
-            if (spaceIdRef.current !== effectSpaceId) return;
-
-            // build tree with children
-            const ancestorsTree = buildTreeWithChildren(flatTreeItems);
-            // child of root page we're attaching the built ancestors to
-            const rootChild = ancestorsTree[0];
-
-            // attach built ancestors to tree using functional updater
-            setData((currentData) =>
-              treeModel.appendChildren(
-                currentData,
-                rootChild.id,
-                rootChild.children ?? [],
-              ),
+            if (signal?.aborted) return;
+            setData((tree) =>
+              treeModel.appendChildren(tree, node.id, children),
             );
+          }
+          await loadNodes(children, signal);
+        }),
+      );
+    },
+    [store, setData],
+  );
 
-            // open all ancestors of the current page. DocTree picks up the
-            // selectedId change and scrolls the row into view on its own once
-            // flat contains it.
-            setOpenTreeNodes((prev) => {
-              const next = { ...prev };
-              for (const a of ancestors) {
-                if (a.id !== currentPage.id) next[a.id] = true;
-              }
-              return next;
-            });
-          });
-        }
+  useEffect(() => {
+    if (!isDataLoaded) return;
+    const controller = new AbortController();
+    loadExpanded(
+      spaceRoots(store.get(treeDataAtom), spaceId),
+      controller.signal,
+    ).catch((error) => {
+      if (!controller.signal.aborted)
+        notifications.show({
+          color: "red",
+          message: getApiErrorMessage(error, t("Something went wrong")),
+        });
+    });
+    return () => controller.abort();
+  }, [store, loadExpanded, isDataLoaded, spaceId]);
+
+  useEffect(() => {
+    if (!isDataLoaded || !currentPage?.id || currentPage.spaceId !== spaceId)
+      return;
+    let cancelled = false;
+
+    function expandAncestors(ancestors: { id: string }[]) {
+      if (!ancestors.length) return;
+      setOpenTreeNodes((prev) => ({
+        ...prev,
+        ...Object.fromEntries(ancestors.map(({ id }) => [id, true])),
+      }));
+    }
+
+    async function revealPage() {
+      const path = treeModel.path(data, currentPage.id);
+      if (path) {
+        expandAncestors(path.slice(0, -1));
+        return;
       }
-    };
 
-    fetchData();
-  }, [isDataLoaded, currentPage?.id]);
+      const pathPages = await getPageBreadcrumbs(currentPage.id);
+      if (cancelled) return;
+      const ancestors = pathPages.filter((node) => node.id !== currentPage.id);
+      const children = await Promise.all(
+        ancestors.map(({ id }) =>
+          fetchAllAncestorChildren({ pageId: id, spaceId }),
+        ),
+      );
+      if (cancelled) return;
+      setData((roots) =>
+        ancestors.reduce(
+          (tree, { id }, i) => treeModel.appendChildren(tree, id, children[i]),
+          roots,
+        ),
+      );
+      expandAncestors(ancestors);
+    }
+
+    revealPage().catch((error) => {
+      if (!cancelled) {
+        notifications.show({
+          color: "red",
+          message: getApiErrorMessage(error, t("Something went wrong")),
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isDataLoaded,
+    spaceId,
+    currentPage?.id,
+    currentPage?.spaceId,
+    location.key,
+  ]);
 
   const handleToggle = useCallback(
     async (id: string, isOpen: boolean) => {
       setOpenTreeNodes((prev) => ({ ...prev, [id]: isOpen }));
       if (isOpen) {
         const node = treeModel.find(data, id) as SpaceTreeNode | null;
-        if (
-          node?.hasChildren &&
-          (!node.children || node.children.length === 0)
-        ) {
-          const fetched = await fetchAllAncestorChildren({
-            pageId: id,
-            spaceId: node.spaceId,
-          });
-          setData((prev) => treeModel.appendChildren(prev, id, fetched));
-        }
+        if (node) await loadExpanded([node]);
       }
     },
-    [data, setOpenTreeNodes, setData],
+    [data, setOpenTreeNodes, loadExpanded],
   );
 
   const filteredData = useMemo(
@@ -245,6 +259,19 @@ export default function SpaceTree({
     [data, spaceId],
   );
   const table = useTableViewRows(filteredData, currentPage, spaceId);
+  useEffect(() => {
+    if (table.linkedView && table.parentId) {
+      setOpenTreeNodes((prev) =>
+        prev[table.parentId] ? prev : { ...prev, [table.parentId]: true },
+      );
+    }
+  }, [
+    table.linkedView,
+    table.parentId,
+    table.selectedId,
+    location.key,
+    setOpenTreeNodes,
+  ]);
   const sections = useMemo(
     () => ({
       pages: table.roots.filter((root) => !root.isFullPageTable),

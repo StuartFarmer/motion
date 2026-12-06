@@ -22,6 +22,7 @@ import classes from "./app-shell.module.css";
 import { useTrialEndAction } from "@/ee/hooks/use-trial-end-action.tsx";
 import AnnouncementBanners from "@/ee/announcement/components/announcement-banners.tsx";
 import { useToggleSidebar } from "@/components/layouts/global/hooks/hooks/use-toggle-sidebar.ts";
+import { SidebarFooter } from "./sidebar-footer";
 import GlobalSidebar from "@/components/layouts/global/global-sidebar.tsx";
 import { ASIDE_PANEL_ID } from "@/hooks/use-toggle-aside.tsx";
 import { LicenseBar } from "@/ee/licence/components/license-bar.tsx";
@@ -160,18 +161,19 @@ export default function GlobalAppShell({
         {!sessionPending && (
           <>
             {isSpaceRoute && (
-              <>
-                <div className={classes.resizeHandle} onMouseDown={startResizing} />
-                <SpaceSidebar />
-              </>
+              <div className={classes.resizeHandle} onMouseDown={startResizing} />
             )}
-            {isSettingsRoute && <SettingsSidebar />}
-            {isAiRoute && (
-              <React.Suspense fallback={null}>
-                <AiChatSidebar />
-              </React.Suspense>
-            )}
-            {showGlobalSidebar && <GlobalSidebar />}
+            <div className={classes.sidebarBody}>
+              {isSpaceRoute && <SpaceSidebar />}
+              {isSettingsRoute && <SettingsSidebar />}
+              {isAiRoute && (
+                <React.Suspense fallback={null}>
+                  <AiChatSidebar />
+                </React.Suspense>
+              )}
+              {showGlobalSidebar && <GlobalSidebar />}
+            </div>
+            <SidebarFooter />
           </>
         )}
       </AppShell.Navbar>

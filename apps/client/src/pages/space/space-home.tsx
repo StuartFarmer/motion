@@ -3,6 +3,7 @@ import {Container} from "@mantine/core";
 import SpaceHomeTabs from "@/features/space/components/space-home-tabs.tsx";
 import SpacePublicNotice from "@/features/public-space/components/space-public-notice.tsx";
 import SpaceArchivedNotice from "@/features/space/components/space-archived-notice.tsx";
+import { useRememberSpacePage } from "@/features/space/last-space-page";
 import {useParams} from "react-router-dom";
 import {useGetSpaceBySlugQuery} from "@/features/space/queries/space-query.ts";
 import { DocumentTitle } from "@/components/ui/document-title.tsx";
@@ -16,6 +17,8 @@ const SpaceHomePageView = React.lazy(
 export default function SpaceHome() {
     const {spaceSlug} = useParams();
     const {data: space, isFetchedAfterMount} = useGetSpaceBySlugQuery(spaceSlug, {staleTime: 0, refetchOnMount: true});
+
+    useRememberSpacePage(space?.id, null);
 
     if (space?.homePage) {
         if (!isFetchedAfterMount) return <SpaceHomePageSkeleton />;

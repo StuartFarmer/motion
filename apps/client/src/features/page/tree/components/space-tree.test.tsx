@@ -9,7 +9,10 @@ import {
 } from "@testing-library/react";
 import { BrowserRouter, Route, Routes, useParams } from "react-router-dom";
 import { MantineProvider } from "@mantine/core";
-import { Provider } from "jotai";
+import { createStore, Provider } from "jotai";
+import { treeDataAtom } from "../atoms/tree-data-atom";
+import { openTreeNodesAtom } from "../atoms/open-tree-nodes-atom";
+import type { SpaceTreeNode } from "../types";
 import { afterEach, expect, it, vi } from "vitest";
 import SpaceTree from "./space-tree";
 
@@ -29,12 +32,20 @@ const pages = {
   ],
 };
 
+const { breadcrumbs, childrenOf } = vi.hoisted(() => ({
+  breadcrumbs: vi.fn(),
+  childrenOf: vi.fn(),
+}));
+vi.mock("@/features/page/services/page-service", () => ({
+  getPageBreadcrumbs: breadcrumbs,
+}));
 const current = vi.hoisted(() => ({ page: undefined as object | undefined }));
 vi.mock("@/main.tsx", () => ({ queryClient: {} }));
 vi.mock("@/features/page/queries/page-query", () => ({
   useGetRootSidebarPagesQuery: () => ({ data: pages }),
   usePageQuery: () => ({ data: current.page }),
   useUpdatePageMutation: () => ({}),
+  fetchAllAncestorChildren: childrenOf,
 }));
 vi.mock("../hooks/use-tree-mutation", () => ({ useTreeMutation: () => ({}) }));
 vi.mock("./space-tree-node-menu", () => ({ NodeMenu: () => null }));
@@ -59,13 +70,13 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-function renderTree() {
+function renderTree(store = createStore(), path = "/s/team/p/first-0") {
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener() {},
     removeEventListener() {},
   }));
-  window.history.replaceState(null, "", "/s/team/p/first-0");
+  window.history.replaceState(null, "", path);
   let resume: () => void;
   let blocked = true;
   const gate = new Promise<void>((resolve) => {
@@ -78,7 +89,7 @@ function renderTree() {
   }
   render(
     <MantineProvider env="test">
-      <Provider>
+      <Provider store={store}>
         <BrowserRouter>
           <Suspense fallback={null}>
             <Routes>
@@ -136,6 +147,33 @@ it("opens a named table view inside its page from the space tree", async () => {
   expect(new URLSearchParams(window.location.search).get("view.funding")).toBe(viewId);
   expect(row("Funding pipeline").getAttribute("aria-selected")).toBe("true");
 });
+it("reveals a directly linked table view below a collapsed table", async () => {
+  current.page = {
+    ...pages.pages[0].items[0],
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "subpages",
+          attrs: {
+            databaseId: "funding",
+            layout: "table",
+            fullPage: true,
+          },
+        },
+      ],
+    },
+  };
+  const store = createStore();
+  store.set(openTreeNodesAtom, { First: false });
+  renderTree(store, "/s/team/p/first-0?view.funding=board");
+  expect(
+    (await screen.findByRole("treeitem", { name: "Board" })).getAttribute(
+      "aria-selected",
+    ),
+  ).toBe("true");
+});
+
 function mousePointer(link: HTMLElement, type: "pointerdown" | "pointerup") {
   // jsdom does not provide a PointerEvent constructor.
   fireEvent(
@@ -202,3 +240,104 @@ it("follows Back when the clicked route has not committed yet", async () => {
   expect(row("First").getAttribute("aria-selected")).toBe("true");
   await finish();
 });
+
+it("reveals a cached linked page and preserves unrelated expanded branches", () => {
+  const store = createStore();
+  const child = {
+    id: "child",
+    slugId: "0",
+    name: "Linked page",
+    spaceId: "team",
+  };
+  store.set(treeDataAtom, [
+    {
+      id: "Second",
+      name: "Second",
+      spaceId: "team",
+      hasChildren: true,
+      children: [child],
+    },
+  ] as SpaceTreeNode[]);
+  store.set(openTreeNodesAtom, { Second: false, other: true });
+  current.page = child;
+  renderTree(store);
+
+  expect(row("Linked page").getAttribute("aria-selected")).toBe("true");
+  expect(store.get(openTreeNodesAtom)).toEqual({ Second: true, other: true });
+});
+
+it("loads missing descendants below a cached ancestor when following a deep link", async () => {
+  const store = createStore();
+  const leaf = {
+    id: "leaf",
+    name: "Deep link",
+    slugId: "0",
+    spaceId: "team",
+    children: [],
+  };
+  const branch = {
+    id: "branch",
+    name: "Branch",
+    spaceId: "team",
+    hasChildren: true,
+    children: [],
+  };
+  const root = {
+    id: "Second",
+    name: "Second",
+    spaceId: "team",
+    hasChildren: true,
+    children: [branch],
+  };
+  store.set(treeDataAtom, [root] as SpaceTreeNode[]);
+  breadcrumbs.mockResolvedValue([root, branch, leaf]);
+  childrenOf.mockImplementation(async ({ pageId }) =>
+    pageId === root.id ? [branch] : [leaf],
+  );
+  current.page = leaf;
+  renderTree(store);
+
+  const linked = await screen.findByRole("treeitem", { name: "Deep link" });
+  expect(linked.getAttribute("aria-level")).toBe("3");
+  expect(linked.getAttribute("aria-selected")).toBe("true");
+  expect(store.get(openTreeNodesAtom)).toEqual({ Second: true, branch: true });
+});
+
+it.each([true, false])(
+  "restores nested branches when the returning root is expanded: %s",
+  async (open) => {
+    const store = createStore();
+    const root = {
+      id: "Second",
+      name: "Second",
+      spaceId: "team",
+      hasChildren: true,
+      children: [],
+    };
+    const leaf = {
+      id: "nested",
+      name: "Restored child",
+      slugId: "child",
+      spaceId: "team",
+      children: [],
+    };
+    const branch = { ...root, id: "branch", name: "Remembered folder" };
+    store.set(treeDataAtom, [root] as SpaceTreeNode[]);
+    store.set(openTreeNodesAtom, { Second: open, branch: true, Third: false });
+    childrenOf.mockImplementation(async ({ pageId }) =>
+      pageId === root.id ? [branch] : [leaf],
+    );
+    renderTree(store);
+    if (!open) {
+      const folder = row("Second");
+      folder.focus();
+      fireEvent.keyDown(folder, { key: "ArrowRight" });
+    }
+    await screen.findByRole("treeitem", { name: "Restored child" });
+    expect(store.get(openTreeNodesAtom)).toEqual({
+      Second: true,
+      branch: true,
+      Third: false,
+    });
+  },
+);
