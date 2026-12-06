@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import {
+  Group,
   ScrollArea,
   Text,
   Divider,
@@ -38,7 +39,10 @@ import { useHasFeature } from "@/ee/hooks/use-feature";
 import { Feature } from "@/ee/features";
 import { useUpgradeLabel } from "@/ee/hooks/use-upgrade-label";
 import { SidebarLevelHeading } from "./sidebar-level-heading";
-import { ProjectNavigation } from "@/features/project/components/project-navigation";
+import {
+  CreateLevelButton,
+  ProjectNavigation,
+} from "@/features/project/components/project-navigation";
 
 export default function GlobalSidebar() {
   const spaceDestination = useSpaceDestination();
@@ -151,9 +155,14 @@ export default function GlobalSidebar() {
           className={classes.section}
           aria-label={t(projectId ? "Spaces" : "Projects")}
         >
-          <Text component="h2" className={classes.sectionHeader}>
-            {t(projectId ? "Spaces" : "Projects")}
-          </Text>
+          <Group className={classes.sectionHeader} justify="space-between">
+            <Text component="h2" size="xs" fw={500} c="dimmed">
+              {t(projectId ? "Spaces" : "Projects")}
+            </Text>
+            {projects.isSuccess && (!projectId || project) && (
+              <CreateLevelButton key={projectId ?? "home"} project={project} />
+            )}
+          </Group>
           {projects.isPending ? (
             <Text size="xs" c="dimmed">
               {t("Loading…")}
@@ -211,7 +220,6 @@ export default function GlobalSidebar() {
                   {t("No projects yet")}
                 </Text>
               )}
-              <ProjectNavigation />
             </>
           )}
         </section>

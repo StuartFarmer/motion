@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { Alert, Modal, UnstyledButton } from "@mantine/core";
+import {
+  ActionIcon,
+  Alert,
+  Modal,
+  Tooltip,
+  UnstyledButton,
+} from "@mantine/core";
 import { IconPlus, IconSettings, IconUsers } from "@tabler/icons-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -13,10 +19,51 @@ import { getApiErrorMessage } from "@/lib/api-error";
 import { CreateSpaceForm } from "@/features/space/components/create-space-form";
 import { ProjectAccess } from "./project-access";
 import { CreateProjectForm } from "./create-project-form";
-import { useProjects } from "../project-query";
+import { type Project, useProjects } from "../project-query";
 import type { ISpace } from "@/features/space/types/space.types";
 
-type Dialog = "create-project" | "create-space" | "project-access" | "invite";
+export function CreateLevelButton({ project }: { project?: Project }) {
+  const { t } = useTranslation();
+  const { canCreateProjects } = useUserRole();
+  const [opened, setOpened] = useState(false);
+  const navigate = useNavigate();
+  const setMobileOpened = useSetAtom(mobileSidebarAtom);
+  if (!(project ? project.canManage : canCreateProjects)) return null;
+  const label = t(project ? "Create space" : "Create project");
+  return (
+    <>
+      <Tooltip label={label} withArrow position="right">
+        <ActionIcon
+          variant="default"
+          size={18}
+          aria-label={label}
+          aria-haspopup="dialog"
+          onClick={() => setOpened(true)}
+        >
+          <IconPlus />
+        </ActionIcon>
+      </Tooltip>
+      {opened && (
+        <Modal opened onClose={() => setOpened(false)} centered title={label}>
+          {project ? (
+            <CreateSpaceForm
+              projects={[project]}
+              onCreated={() => setOpened(false)}
+            />
+          ) : (
+            <CreateProjectForm
+              onCreated={(id) => {
+                setOpened(false);
+                setMobileOpened(false);
+                navigate(getProjectUrl(id));
+              }}
+            />
+          )}
+        </Modal>
+      )}
+    </>
+  );
+}
 
 export function ProjectNavigation({
   currentSpace,
@@ -26,19 +73,18 @@ export function ProjectNavigation({
   onSpaceSettings?: () => void;
 }) {
   const { t } = useTranslation();
-  const { canCreateProjects } = useUserRole();
-  const navigate = useNavigate();
   const { projectId: routeProjectId } = useParams();
   const projects = useProjects();
-  const [dialog, setDialog] = useState<Dialog | null>(null);
-  const setMobileOpened = useSetAtom(mobileSidebarAtom);
+  const [dialog, setDialog] = useState<"project-access" | "invite" | null>(
+    null,
+  );
   const projectId = currentSpace ? currentSpace.projectId : routeProjectId;
   const project = projects.data?.find((item) => item.id === projectId);
   const space = project?.spaces.find((item) => item.id === currentSpace?.id);
   useEffect(() => {
     setDialog(null);
   }, [project?.id, currentSpace?.id]);
-  if (!projectId && (currentSpace || !canCreateProjects)) return null;
+  if (!projectId) return null;
 
   const canInvite = currentSpace ? space?.role === "admin" : project?.canManage;
   const openSettings = currentSpace
@@ -48,12 +94,6 @@ export function ProjectNavigation({
     ? (space?.name ?? t("Spaces"))
     : (project?.name ?? t("Projects"));
 
-  function viewProject(id: string) {
-    setDialog(null);
-    setMobileOpened(false);
-    navigate(getProjectUrl(id));
-  }
-
   if (projects.isError) {
     return (
       <Alert color="red" my="xs">
@@ -61,32 +101,10 @@ export function ProjectNavigation({
       </Alert>
     );
   }
-  if (
-    projects.isPending ||
-    (currentSpace ? !project : !projects.data.length && !canCreateProjects)
-  )
-    return null;
+  if (!project) return null;
 
   return (
     <>
-      {!projectId && canCreateProjects && (
-        <UnstyledButton
-          className={classes.link}
-          w="100%"
-          onClick={() => setDialog("create-project")}
-        >
-          <IconPlus className={classes.linkIcon} /> {t("Create project")}
-        </UnstyledButton>
-      )}
-      {!currentSpace && project?.canManage && (
-        <UnstyledButton
-          className={classes.link}
-          w="100%"
-          onClick={() => setDialog("create-space")}
-        >
-          <IconPlus className={classes.linkIcon} /> {t("Create space")}
-        </UnstyledButton>
-      )}
       {openSettings && (
         <UnstyledButton
           className={classes.link}
@@ -112,24 +130,11 @@ export function ProjectNavigation({
           onClose={() => setDialog(null)}
           centered
           title={
-            dialog === "create-project"
-              ? t("Create project")
-              : dialog === "create-space"
-                ? t("Create space")
-                : dialog === "invite"
-                  ? t("Invite to {{name}}", { name })
-                  : t("Manage access to {{name}}", { name: project?.name })
+            dialog === "invite"
+              ? t("Invite to {{name}}", { name })
+              : t("Manage access to {{name}}", { name: project?.name })
           }
         >
-          {dialog === "create-project" && canCreateProjects && (
-            <CreateProjectForm onCreated={viewProject} />
-          )}
-          {dialog === "create-space" && project?.canManage && (
-            <CreateSpaceForm
-              projects={[project]}
-              onCreated={() => setDialog(null)}
-            />
-          )}
           {dialog === "project-access" && project?.canManage && (
             <ProjectAccess project={project} />
           )}

@@ -248,9 +248,10 @@ it("lets appointed project admins create a private space without allowing projec
   );
   const spaces = within(screen.getByRole("region", { name: "Spaces" }));
   const create = await spaces.findByRole("button", { name: "Create space" });
-  expect(create.previousElementSibling).toBe(
-    spaces.getByRole("link", { name: "Design" }),
+  expect(create.parentElement).toBe(
+    spaces.getByRole("heading", { name: "Spaces" }).parentElement,
   );
+  expect(create.textContent).toBe("");
   expect(screen.queryByRole("button", { name: "Create project" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Invite People" })).toBeNull();
   expect(screen.queryByText("Log out")).toBeNull();
