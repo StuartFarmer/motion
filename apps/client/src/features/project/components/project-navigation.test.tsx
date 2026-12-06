@@ -24,9 +24,16 @@ import GlobalSidebar from "@/components/layouts/global/global-sidebar";
 import Home from "@/pages/dashboard/home";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { ProjectAccess } from "./project-access";
-import { ProjectNavigation } from "./project-navigation";
+import { SidebarFooter } from "@/components/layouts/global/sidebar-footer";
 import type { Project } from "../project-query";
 
+vi.mock("@/features/space/components/settings-modal", () => ({
+  default: ({ spaceId, onClose }: { spaceId: string; onClose: () => void }) => (
+    <div role="dialog" aria-label={spaceId}>
+      <button onClick={onClose}>Close</button>
+    </div>
+  ),
+}));
 const post = vi.hoisted(() => vi.fn());
 vi.mock("@/features/home/components/home-tabs", () => ({
   default: () => <div>Recent activity</div>,
@@ -142,20 +149,48 @@ function Navigation() {
       </header>
       <nav>
         <GlobalSidebar />
+        <SidebarFooter />
       </nav>
     </>
   );
 }
 
 it("keeps invitation and creation actions out of a space guest's sidebar", async () => {
-  post.mockResolvedValue({ data: { projects: [project] } });
+  post.mockImplementation(async (route) => ({
+    data: route === "/spaces/info" ? currentSpace : { projects: [project] },
+  }));
   show(
-    <ProjectNavigation currentSpace={currentSpace} onSpaceSettings={vi.fn()} />,
+    <Routes>
+      <Route path="/s/:spaceSlug" element={<SidebarFooter />} />
+    </Routes>,
+    "/s/design",
   );
-  await screen.findByRole("button", { name: "Space settings" });
-  expect(screen.queryByRole("button", { name: "Invite members" })).toBeNull();
+  await screen.findByRole("button", { name: "Settings" });
+  expect(screen.queryByRole("button", { name: "Invite People" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Create space" })).toBeNull();
 });
+
+it.each(["/home", "/settings/account/profile", "/ai/chat/draft"])(
+  "places workspace invitations before account settings on %s",
+  async (path) => {
+    post.mockResolvedValue({
+      data: { projects: [{ ...project, canManage: true }] },
+    });
+    show(<SidebarFooter />, path);
+    const footer = within(
+      screen.getByRole("contentinfo", { name: "Sidebar actions" }),
+    );
+    const invite = await footer.findByRole("button", { name: "Invite People" });
+    const settings = footer.getByRole("link", { name: "Settings" });
+    expect(
+      invite.compareDocumentPosition(settings) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(settings.getAttribute("href")).toBe("/settings/account/profile");
+    fireEvent.click(invite);
+    await screen.findByRole("dialog", { name: "Invite people" });
+  },
+);
 
 it("drills from Home to a project's spaces and returns to the last Home section", async () => {
   const store = createStore();
@@ -306,33 +341,39 @@ it("opens the project overview from an existing Home project link", async () => 
 });
 
 it("opens settings for the current space and addresses invitations to that space", async () => {
-  const settings = vi.fn();
-  post.mockImplementation(async (route) =>
-    route === "/projects/list"
-      ? {
-          data: {
-            projects: [
-              {
-                ...project,
-                canManage: true,
-                spaces: [{ ...space, role: "admin" }],
-              },
-            ],
-          },
-        }
-      : { data: {} },
-  );
+  post.mockImplementation(async (route) => ({
+    data:
+      route === "/spaces/info"
+        ? currentSpace
+        : route === "/projects/list"
+          ? {
+              projects: [
+                {
+                  ...project,
+                  canManage: true,
+                  spaces: [{ ...space, role: "admin" }],
+                },
+              ],
+            }
+          : {},
+  }));
   show(
-    <ProjectNavigation
-      currentSpace={currentSpace}
-      onSpaceSettings={settings}
-    />,
+    <Routes>
+      <Route path="/s/:spaceSlug" element={<SidebarFooter />} />
+    </Routes>,
+    "/s/design",
   );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Space settings" }),
+  const footer = within(
+    screen.getByRole("contentinfo", { name: "Sidebar actions" }),
   );
-  expect(settings).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole("button", { name: "Invite members" }));
+  const invite = await footer.findByRole("button", { name: "Invite People" });
+  expect(
+    footer.getAllByRole("button").map((el) => el.textContent.trim()),
+  ).toEqual(["Invite People", "Settings"]);
+  fireEvent.click(footer.getByRole("button", { name: "Settings" }));
+  await screen.findByRole("dialog", { name: "design" });
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  fireEvent.click(invite);
   await screen.findByRole("dialog", { name: "Invite to Design" });
   expect(
     screen.queryByLabelText("Give access to other open spaces in this project"),
@@ -367,7 +408,7 @@ it("lets appointed project admins create a private space without allowing projec
   );
   expect(create.textContent).toBe("");
   expect(screen.queryByRole("button", { name: "Create project" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Invite People" })).toBeNull();
+  expect(spaces.queryByRole("button", { name: "Invite People" })).toBeNull();
   expect(screen.queryByText("Log out")).toBeNull();
   fireEvent.click(create);
   fireEvent.change(await screen.findByLabelText(/Space name/), {
@@ -415,15 +456,13 @@ it("keeps visible settings and invitations scoped to the current project", async
   );
   await screen.findByRole("button", { name: /Atlas/ });
   expect(screen.queryByRole("button", { name: "Project options" })).toBeNull();
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Project settings" }),
-  );
+  fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
   const settings = await screen.findByRole("dialog", {
     name: "Manage access to Atlas",
   });
   fireEvent.keyDown(settings, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "Invite members" }));
+  fireEvent.click(screen.getByRole("button", { name: "Invite People" }));
   await screen.findByRole("dialog", { name: "Invite to Atlas" });
   const email = screen.getByRole("textbox", { name: "Email" });
   fireEvent.change(email, { target: { value: "guest@example.com" } });

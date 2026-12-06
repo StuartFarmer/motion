@@ -41,9 +41,6 @@ vi.mock("@/features/page/components/page-import-modal", () => ({
 vi.mock("@/features/space/components/settings-modal", () => ({
   default: () => null,
 }));
-vi.mock("@/features/project/components/project-navigation", () => ({
-  ProjectNavigation: () => null,
-}));
 vi.mock("@/features/page/tree/components/space-tree-node-menu", () => ({
   NodeMenu: () => null,
 }));

@@ -11,6 +11,16 @@
   }
 }
 
+.navbar {
+  max-width: 100vw;
+}
+
+.sidebarBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
 .navbarOverlay {
   position: fixed;
   inset: var(--app-shell-header-offset, 0rem) 0 0;

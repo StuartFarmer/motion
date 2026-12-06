@@ -12,8 +12,6 @@ import {
   IconHome,
   IconStar,
   IconLayoutGrid,
-  IconSettings,
-  IconUserPlus,
   IconTemplate,
 } from "@tabler/icons-react";
 import { Link, useLocation, useParams } from "react-router-dom";
@@ -37,14 +35,10 @@ import {
   lastHomeLocationAtom,
 } from "@/features/home/atoms/home-tab-atom";
 import { prefetchTemplates } from "@/ee/template/queries/template-query";
-import WorkspaceInviteModal from "@/features/workspace/components/members/components/workspace-invite-modal";
 import { useHasFeature } from "@/ee/hooks/use-feature";
 import { Feature } from "@/ee/features";
 import { useUpgradeLabel } from "@/ee/hooks/use-upgrade-label";
-import {
-  CreateLevelButton,
-  ProjectNavigation,
-} from "@/features/project/components/project-navigation";
+import { CreateLevelButton } from "@/features/project/components/project-navigation";
 
 export default function GlobalSidebar() {
   const spaceDestination = useSpaceDestination();
@@ -181,7 +175,6 @@ export default function GlobalSidebar() {
                     {t("No spaces yet")}
                   </Text>
                 )}
-                <ProjectNavigation />
               </>
             ) : (
               <Text size="xs" c="dimmed">
@@ -213,28 +206,6 @@ export default function GlobalSidebar() {
         </section>
       </ScrollArea>
 
-      {!projectId && (
-        <div className={classes.bottomSection}>
-          <WorkspaceInviteModal
-            renderTrigger={(open) => (
-              <UnstyledButton className={classes.link} onClick={open}>
-                <IconUserPlus className={classes.linkIcon} stroke={2} />
-                <span>{t("Invite People")}</span>
-              </UnstyledButton>
-            )}
-          />
-          <Link
-            className={classes.link}
-            data-active={active.startsWith("/settings") || undefined}
-            aria-current={active.startsWith("/settings") ? "page" : undefined}
-            to="/settings/account/profile"
-            onClick={handleNavClick}
-          >
-            <IconSettings className={classes.linkIcon} stroke={2} />
-            <span>{t("Settings")}</span>
-          </Link>
-        </div>
-      )}
     </div>
   );
 }
