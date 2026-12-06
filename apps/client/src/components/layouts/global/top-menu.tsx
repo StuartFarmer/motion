@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   Group,
   Menu,
@@ -14,6 +15,7 @@ import {
   IconLogout,
   IconMoon,
   IconSettings,
+  IconLayoutSidebar,
   IconSun,
   IconUser,
   IconUserCircle,
@@ -34,7 +36,19 @@ import { CustomAvatar } from "@/components/ui/custom-avatar.tsx";
 import { useTranslation } from "react-i18next";
 import { AvatarIconType } from "@/features/attachments/types/attachment.types.ts";
 
-export default function TopMenu() {
+interface TopMenuScope {
+  name: string;
+  icon: ReactNode;
+  status?: ReactNode;
+}
+
+export default function TopMenu({
+  scope,
+  sidebar,
+}: {
+  scope?: TopMenuScope;
+  sidebar?: { opened: boolean; toggle: () => void };
+}) {
   const { t } = useTranslation();
   const [currentUser] = useAtom(currentUserAtom);
   const { logout } = useAuth();
@@ -61,21 +75,32 @@ export default function TopMenu() {
       <Menu.Target>
         <UnstyledButton miw={0}>
           <Group gap={7} wrap={"nowrap"}>
-            <CustomAvatar
-              avatarUrl={workspace?.logo}
-              name={workspace?.name}
-              variant="filled"
-              size="sm"
-              type={AvatarIconType.WORKSPACE_ICON}
-            />
+            {scope?.icon ?? (
+              <CustomAvatar
+                avatarUrl={workspace.logo}
+                name={workspace.name}
+                variant="filled"
+                size="sm"
+                type={AvatarIconType.WORKSPACE_ICON}
+              />
+            )}
             <Text fw={500} size="sm" lh={1} mr={3} truncate>
-              {workspace?.name}
+              {scope?.name ?? workspace.name}
             </Text>
+            {scope?.status}
             <IconChevronDown size={16} />
           </Group>
         </UnstyledButton>
       </Menu.Target>
       <Menu.Dropdown>
+        {sidebar && (
+          <Menu.Item
+            onClick={sidebar.toggle}
+            leftSection={<IconLayoutSidebar size={16} />}
+          >
+            {sidebar.opened ? t("Hide sidebar") : t("Show sidebar")}
+          </Menu.Item>
+        )}
         {!user.isSpaceGuest && <>
         <Menu.Label>{t("Workspace")}</Menu.Label>
 

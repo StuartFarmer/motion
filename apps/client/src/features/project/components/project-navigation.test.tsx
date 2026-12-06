@@ -13,7 +13,13 @@ import type { ReactElement } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
 import { createStore, Provider } from "jotai";
-import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
+import { currentUserAtom } from "@/features/user/atoms/current-user-atom";
+import type { ICurrentUser } from "@/features/user/types/user.types";
+import { HeaderNavigation } from "@/components/layouts/global/header-navigation";
+import {
+  desktopSidebarAtom,
+  mobileSidebarAtom,
+} from "@/components/layouts/global/hooks/atoms/sidebar-atom";
 import GlobalSidebar from "@/components/layouts/global/global-sidebar";
 import Home from "@/pages/dashboard/home";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -105,16 +111,39 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function show(element: ReactElement, initialEntry = "/") {
+function show(
+  element: ReactElement,
+  initialEntry = "/",
+  store = createStore(),
+) {
+  store.set(currentUserAtom, {
+    user: { id: "guest", name: "Sam", email: "sam@example.com" },
+    workspace: { id: "workspace", name: "Acme" },
+  } as ICurrentUser);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <QueryClientProvider client={client}>
-        <MantineProvider env="test">{element}</MantineProvider>
+        <MantineProvider env="test">
+          <Provider store={store}>{element}</Provider>
+        </MantineProvider>
       </QueryClientProvider>
     </MemoryRouter>,
+  );
+}
+
+function Navigation() {
+  return (
+    <>
+      <header>
+        <HeaderNavigation />
+      </header>
+      <nav>
+        <GlobalSidebar />
+      </nav>
+    </>
   );
 }
 
@@ -138,21 +167,33 @@ it("drills from Home to a project's spaces and returns to the last Home section"
         : { items: [], meta: {} },
   }));
   show(
-    <Provider store={store}>
-      <Routes>
-        <Route path="/home" element={<GlobalSidebar />} />
-        <Route path="/favorites" element={<GlobalSidebar />} />
-        <Route path="/projects/:projectId" element={<GlobalSidebar />} />
-        <Route path="/s/design" element={<h1>Design content</h1>} />
-      </Routes>
-    </Provider>,
+    <Routes>
+      <Route path="/home" element={<Navigation />} />
+      <Route path="/favorites" element={<Navigation />} />
+      <Route path="/projects/:projectId" element={<Navigation />} />
+      <Route path="/s/design" element={<h1>Design content</h1>} />
+    </Routes>,
     "/home",
+    store,
   );
+  expect(screen.queryByRole("button", { name: "Sidebar toggle" })).toBeNull();
+  const workspace = screen.getByRole("button", { name: /Acme/ });
+  fireEvent.click(workspace);
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Hide sidebar" }),
+  );
+  expect(store.get(mobileSidebarAtom)).toBe(false);
   fireEvent.click(screen.getByRole("link", { name: "Favorites" }));
   act(() => store.set(mobileSidebarAtom, true));
   const projects = within(screen.getByRole("region", { name: "Projects" }));
   fireEvent.click(await projects.findByRole("link", { name: "Atlas" }));
   expect(store.get(mobileSidebarAtom)).toBe(false);
+  const header = within(screen.getByRole("banner"));
+  await header.findByRole("button", { name: /Atlas/ });
+  expect(header.queryByRole("button", { name: "Sidebar toggle" })).toBeNull();
+  expect(
+    within(screen.getByRole("navigation")).queryByText("Atlas"),
+  ).toBeNull();
   const spaces = within(screen.getByRole("region", { name: "Spaces" }));
   expect(
     (await spaces.findByRole("link", { name: "Design" })).getAttribute("href"),
@@ -172,6 +213,79 @@ it("drills from Home to a project's spaces and returns to the last Home section"
   fireEvent.click(await screen.findByRole("link", { name: "Atlas" }));
   fireEvent.click(await screen.findByRole("link", { name: "Design" }));
   await screen.findByRole("heading", { name: "Design content" });
+});
+
+it.each([false, true])(
+  "shows the current space in the account trigger and opens its sidebar (desktop %s)",
+  async (desktop) => {
+    const matchMedia = window.matchMedia.bind(window);
+    const viewport = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) => ({
+        ...matchMedia(query),
+        matches: query.includes("min-width") && desktop,
+      }));
+    vi.stubEnv("BETA_PUBLIC_SPACES", "true");
+    try {
+      const store = createStore();
+      store.set(desktopSidebarAtom, false);
+      post.mockResolvedValue({
+        data: { ...currentSpace, archivedAt: "2026-01-01", isPublished: true },
+      });
+      show(
+        <Routes>
+          <Route
+            path="/s/:spaceSlug/p/:pageSlug"
+            element={<HeaderNavigation />}
+          />
+        </Routes>,
+        "/s/design/p/page",
+        store,
+      );
+      const trigger = await screen.findByRole("button", { name: /Design/ });
+      expect(within(trigger).getByText("Archived")).toBeTruthy();
+      expect(
+        within(trigger).getByLabelText("This space is public"),
+      ).toBeTruthy();
+      expect(
+        screen
+          .getByRole("link", { name: "Back to project" })
+          .getAttribute("href"),
+      ).toBe("/projects/p");
+      fireEvent.click(trigger);
+      await screen.findByRole("menuitem", { name: "My profile" });
+      fireEvent.click(screen.getByRole("menuitem", { name: "Show sidebar" }));
+      expect(store.get(desktop ? desktopSidebarAtom : mobileSidebarAtom)).toBe(
+        true,
+      );
+      expect(store.get(desktop ? mobileSidebarAtom : desktopSidebarAtom)).toBe(
+        false,
+      );
+    } finally {
+      viewport.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it("keeps the existing sidebar toggle on settings routes", () => {
+  show(<HeaderNavigation />, "/settings/account/profile");
+  expect(screen.getByRole("button", { name: "Sidebar toggle" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Acme/ })).toBeTruthy();
+});
+
+it("returns from an unassigned space to Home", async () => {
+  post.mockResolvedValue({ data: { ...space, projectId: null } });
+  show(
+    <Routes>
+      <Route path="/s/:spaceSlug" element={<HeaderNavigation />} />
+    </Routes>,
+    "/s/design",
+  );
+  await screen.findByRole("button", { name: /Design/ });
+  expect(
+    screen.getByRole("link", { name: "Back to Home" }).getAttribute("href"),
+  ).toBe("/home");
 });
 
 it("opens the project overview from an existing Home project link", async () => {
@@ -242,7 +356,7 @@ it("lets appointed project admins create a private space without allowing projec
   });
   show(
     <Routes>
-      <Route path="/projects/:projectId" element={<GlobalSidebar />} />
+      <Route path="/projects/:projectId" element={<Navigation />} />
     </Routes>,
     "/projects/p",
   );
@@ -295,11 +409,11 @@ it("keeps visible settings and invitations scoped to the current project", async
   );
   show(
     <Routes>
-      <Route path="/projects/:projectId" element={<GlobalSidebar />} />
+      <Route path="/projects/:projectId" element={<Navigation />} />
     </Routes>,
     "/projects/p",
   );
-  await screen.findByRole("heading", { name: project.name });
+  await screen.findByRole("button", { name: /Atlas/ });
   expect(screen.queryByRole("button", { name: "Project options" })).toBeNull();
   fireEvent.click(
     await screen.findByRole("button", { name: "Project settings" }),
@@ -338,8 +452,8 @@ it("lets the deployment owner create and switch to the first project", async () 
   });
   show(
     <Routes>
-      <Route path="/home" element={<GlobalSidebar />} />
-      <Route path="/projects/:projectId" element={<GlobalSidebar />} />
+      <Route path="/home" element={<Navigation />} />
+      <Route path="/projects/:projectId" element={<Navigation />} />
     </Routes>,
     "/home",
   );
@@ -349,7 +463,7 @@ it("lets the deployment owner create and switch to the first project", async () 
   const name = await screen.findByLabelText(/Project name/);
   fireEvent.change(name, { target: { value: "New project" } });
   fireEvent.submit(name.closest("form"));
-  await screen.findByRole("heading", { name: "New project" });
+  await screen.findByRole("button", { name: /New project/ });
   expect(post).toHaveBeenCalledWith(
     "/projects/create",
     expect.objectContaining({ name: "New project" }),

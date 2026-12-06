@@ -294,18 +294,9 @@ it.each(["reader", "archived"])(
   },
 );
 
-it("links a space to its parent project and an unassigned space to Home", () => {
+it("keeps the space identity and back control out of the content sidebar", () => {
   space.projectId = "atlas";
   renderSidebar();
-  expect(screen.getByRole("heading", { name: "Team" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Space options" })).toBeNull();
-  expect(
-    screen.getByRole("link", { name: "Back to project" }).getAttribute("href"),
-  ).toBe("/projects/atlas");
-  cleanup();
-  space.projectId = null;
-  renderSidebar();
-  expect(
-    screen.getByRole("link", { name: "Back to Home" }).getAttribute("href"),
-  ).toBe("/home");
+  expect(screen.queryByRole("heading", { name: "Team" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Back to project" })).toBeNull();
 });

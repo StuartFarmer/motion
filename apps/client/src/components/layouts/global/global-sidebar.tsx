@@ -19,7 +19,7 @@ import {
 import { Link, useLocation, useParams } from "react-router-dom";
 import classes from "./global-sidebar.module.css";
 import { useTranslation } from "react-i18next";
-import { useAtom } from "jotai";
+import { useAtom, useSetAtom } from "jotai";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
 import { useToggleSidebar } from "@/components/layouts/global/hooks/hooks/use-toggle-sidebar";
 import { prefetchFavorites } from "@/features/favorite/queries/favorite-query";
@@ -32,13 +32,15 @@ import { SpaceAvatar } from "@/features/space/components/space-avatar";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { useProjects } from "@/features/project/project-query";
 import { getProjectUrl } from "@/lib/config";
-import { lastHomeLocationAtom } from "@/features/home/atoms/home-tab-atom";
+import {
+  homeSectionPaths,
+  lastHomeLocationAtom,
+} from "@/features/home/atoms/home-tab-atom";
 import { prefetchTemplates } from "@/ee/template/queries/template-query";
 import WorkspaceInviteModal from "@/features/workspace/components/members/components/workspace-invite-modal";
 import { useHasFeature } from "@/ee/hooks/use-feature";
 import { Feature } from "@/ee/features";
 import { useUpgradeLabel } from "@/ee/hooks/use-upgrade-label";
-import { SidebarLevelHeading } from "./sidebar-level-heading";
 import {
   CreateLevelButton,
   ProjectNavigation,
@@ -51,7 +53,7 @@ export default function GlobalSidebar() {
   const { projectId } = useParams();
   const projects = useProjects();
   const project = projects.data?.find((item) => item.id === projectId);
-  const [home, setHome] = useAtom(lastHomeLocationAtom);
+  const setHome = useSetAtom(lastHomeLocationAtom);
   const active = location.pathname;
   const [mobileSidebarOpened] = useAtom(mobileSidebarAtom);
   const toggleMobileSidebar = useToggleSidebar(mobileSidebarAtom);
@@ -85,12 +87,7 @@ export default function GlobalSidebar() {
       new URLSearchParams(location.search).has("project")
     )
       return;
-    if (
-      !projectId &&
-      ["/home", "/favorites", "/spaces", "/templates", "/search"].includes(
-        active,
-      )
-    ) {
+    if (!projectId && homeSectionPaths.includes(active)) {
       setHome(active + location.search + location.hash);
     }
   }, [projectId, active, location.search, location.hash, setHome]);
@@ -104,16 +101,7 @@ export default function GlobalSidebar() {
   return (
     <div className={classes.navbar}>
       <ScrollArea w="100%" style={{ flex: 1 }}>
-        {projectId ? (
-          <div className={classes.section}>
-            <SidebarLevelHeading
-              to={home}
-              backLabel={t("Back to Home")}
-              icon={project?.icon || <IconFolder size={18} aria-hidden />}
-              title={project?.name ?? t("Project")}
-            />
-          </div>
-        ) : (
+        {!projectId && (
           <div className={classes.section}>
             {mainNavItems.map((item) =>
               item.disabled ? (
@@ -150,7 +138,7 @@ export default function GlobalSidebar() {
             )}
           </div>
         )}
-        <Divider my="xs" />
+        {!projectId && <Divider my="xs" />}
         <section
           className={classes.section}
           aria-label={t(projectId ? "Spaces" : "Projects")}

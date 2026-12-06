@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Badge,
   Menu,
   Tooltip,
   UnstyledButton,
@@ -13,23 +12,17 @@ import {
   IconSettings,
   IconTemplate,
   IconTrash,
-  IconWorld,
 } from "@tabler/icons-react";
 import classes from "./space-sidebar.module.css";
 import React from "react";
-import { lastHomeLocationAtom } from "@/features/home/atoms/home-tab-atom";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtom } from "jotai";
 import { useTreeMutation } from "@/features/page/tree/hooks/use-tree-mutation.ts";
 import { Link, useLocation, useParams } from "react-router-dom";
 import clsx from "clsx";
 import { useDisclosure } from "@mantine/hooks";
 import SpaceSettingsModal from "@/features/space/components/settings-modal.tsx";
 import { useGetSpaceBySlugQuery } from "@/features/space/queries/space-query.ts";
-import {
-  getProjectUrl,
-  getSpaceUrl,
-  isBetaPublicSpaces,
-} from "@/lib/config.ts";
+import { getSpaceUrl } from "@/lib/config.ts";
 import SpaceTree from "@/features/page/tree/components/space-tree.tsx";
 import { useSpaceAbility } from "@/features/space/permissions/use-space-ability.ts";
 import {
@@ -39,8 +32,6 @@ import {
 import PageImportModal from "@/features/page/components/page-import-modal.tsx";
 import { useTranslation } from "react-i18next";
 import { SidebarCreateButton } from "./sidebar-create-button";
-import { SidebarLevelHeading } from "@/components/layouts/global/sidebar-level-heading";
-import { SpaceAvatar } from "../space-avatar";
 import { ProjectNavigation } from "@/features/project/components/project-navigation";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom.ts";
 import { useToggleSidebar } from "@/components/layouts/global/hooks/hooks/use-toggle-sidebar.ts";
@@ -56,7 +47,6 @@ import { ErrorBoundary } from "react-error-boundary";
 export function SpaceSidebar() {
   const { t } = useTranslation();
   const location = useLocation();
-  const lastHome = useAtomValue(lastHomeLocationAtom);
   const [opened, { open: openSettings, close: closeSettings }] =
     useDisclosure(false);
   const [mobileSidebarOpened] = useAtom(mobileSidebarAtom);
@@ -88,33 +78,6 @@ export function SpaceSidebar() {
   return (
     <>
       <div className={classes.navbar}>
-        <div
-          className={classes.section}
-          style={{
-            border: "none",
-            marginTop: 2,
-            marginBottom: 3,
-          }}
-        >
-          <SidebarLevelHeading
-            to={space.projectId ? getProjectUrl(space.projectId) : lastHome}
-            backLabel={
-              space.projectId ? t("Back to project") : t("Back to Home")
-            }
-            icon={<SpaceAvatar {...space} />}
-            title={space.name}
-          >
-            {space.archivedAt && (
-              <Badge size="xs" color="gray">
-                {t("Archived")}
-              </Badge>
-            )}
-            {isBetaPublicSpaces() && space.isPublished && (
-              <IconWorld size={14} aria-label={t("This space is public")} />
-            )}
-          </SidebarLevelHeading>
-        </div>
-
         <div className={classes.section}>
           <div className={classes.menuItems}>
             <UnstyledButton
