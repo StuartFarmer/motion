@@ -6,17 +6,27 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
+import { HelmetProvider } from "react-helmet-async";
 import { createStore, Provider } from "jotai";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
+import GlobalSidebar from "@/components/layouts/global/global-sidebar";
+import Home from "@/pages/dashboard/home";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { ProjectAccess } from "./project-access";
 import { ProjectNavigation } from "./project-navigation";
 import type { Project } from "../project-query";
 
 const post = vi.hoisted(() => vi.fn());
+vi.mock("@/features/home/components/home-tabs", () => ({
+  default: () => <div>Recent activity</div>,
+}));
+vi.mock("@/features/home/components/home-ai-prompt", () => ({
+  default: () => null,
+}));
 vi.mock("@/lib/api-client", () => ({ default: { post } }));
 const getSpaces = vi.hoisted(() => vi.fn());
 vi.mock("@/features/space/services/space-service", async (importOriginal) => ({
@@ -102,12 +112,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function show(element: ReactElement) {
+function show(element: ReactElement, initialEntry = "/") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <QueryClientProvider client={client}>
         <MantineProvider env="test">{element}</MantineProvider>
       </QueryClientProvider>
@@ -137,15 +147,32 @@ it("shows a space guest their parent project and granted space without managemen
   expect(post.mock.calls.map(([url]) => url)).toEqual(["/projects/list"]);
 });
 
-it("switches to another accessible project and lists its spaces", async () => {
+it("keeps the project and space switchers on the project overview and off workspace pages", async () => {
   post.mockResolvedValue({ data: { projects: [project, studio] } });
   show(
-    <>
-      <ProjectNavigation />
-      <ProjectNavigation scope="space" />
-    </>,
+    <Routes>
+      <Route
+        element={
+          <>
+            <ProjectNavigation />
+            <ProjectNavigation scope="space" />
+            <Link to="/home">Home</Link>
+            <Link to="/favorites">Favorites</Link>
+            <Link to="/spaces">Spaces</Link>
+            <Outlet />
+          </>
+        }
+      >
+        <Route path="/projects/:projectId" element={null} />
+        <Route path="/favorites" element={null} />
+        <Route path="/spaces" element={null} />
+        <Route path="/home" element={null} />
+      </Route>
+    </Routes>,
+    "/projects/p",
   );
   const trigger = await screen.findByRole("button", { name: "Switch project" });
+  expect(trigger.textContent).toBe("Atlas");
   fireEvent.click(trigger);
   await screen.findByRole("menuitem", { name: "Studio" });
   expect(screen.queryByRole("menuitem", { name: "Design" })).toBeNull();
@@ -159,6 +186,91 @@ it("switches to another accessible project and lists its spaces", async () => {
     ),
   ).toBe("/s/research");
   expect(screen.queryByRole("menuitem", { name: "Design" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Switch space" }));
+
+  for (const name of ["Favorites", "Home", "Favorites", "Spaces"]) {
+    fireEvent.click(screen.getByRole("link", { name }));
+    expect(screen.queryByRole("button", { name: "Switch project" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Switch space" })).toBeNull();
+  }
+});
+
+it("lists paginated spaces in the Home sidebar and closes it when a row is opened", async () => {
+  const store = createStore();
+  store.set(mobileSidebarAtom, true);
+  post.mockImplementation(async (route) => ({
+    data:
+      route === "/projects/list"
+        ? { projects: [project] }
+        : { items: [], meta: {} },
+  }));
+  getSpaces.mockImplementation(async ({ cursor }) =>
+    cursor
+      ? {
+          items: [
+            { id: "solo", slug: "solo", name: "Personal", projectId: null },
+          ],
+          meta: {},
+        }
+      : { items: [currentSpace], meta: { nextCursor: "next" } },
+  );
+  show(
+    <Provider store={store}>
+      <HelmetProvider>
+        <Routes>
+          <Route
+            path="/home"
+            element={
+              <>
+                <GlobalSidebar />
+                <main>
+                  <Home />
+                </main>
+              </>
+            }
+          />
+          <Route path="/s/solo" element={<h1>Personal space</h1>} />
+        </Routes>
+      </HelmetProvider>
+    </Provider>,
+    "/home",
+  );
+  const sidebar = within(
+    screen.getByRole("region", { name: "Spaces you belong to" }),
+  );
+  expect(
+    (await sidebar.findByRole("link", { name: "Design" })).getAttribute("href"),
+  ).toBe("/s/design");
+  expect(
+    within(screen.getByRole("main")).getByText("Recent activity"),
+  ).toBeTruthy();
+  expect(
+    within(screen.getByRole("main")).queryByText("Spaces you belong to"),
+  ).toBeNull();
+  fireEvent.click(sidebar.getByRole("button", { name: "Load more" }));
+  fireEvent.click(await sidebar.findByRole("link", { name: "Personal" }));
+  await screen.findByRole("heading", { name: "Personal space" });
+  expect(getSpaces).toHaveBeenLastCalledWith(
+    expect.objectContaining({ status: "active", cursor: "next" }),
+  );
+  expect(store.get(mobileSidebarAtom)).toBe(false);
+});
+
+it("opens the project overview from an existing Home project link", async () => {
+  post.mockResolvedValue({ data: { projects: [project] } });
+  show(
+    <HelmetProvider>
+      <Routes>
+        <Route path="/home" element={<Home />} />
+        <Route path="/projects/:projectId" element={<Home />} />
+      </Routes>
+    </HelmetProvider>,
+    "/home?project=p",
+  );
+  await screen.findByRole("heading", { name: project.name });
+  expect(
+    screen.getByRole("link", { name: space.name }).getAttribute("href"),
+  ).toBe("/s/design");
 });
 
 it("switches between projects and offers unassigned spaces from the workspace list", async () => {
@@ -368,7 +480,7 @@ it("keeps personal spaces outside any project until a project is selected", asyn
             />
           }
         />
-        <Route path="/home" element={<ProjectNavigation />} />
+        <Route path="/projects/:projectId" element={<ProjectNavigation />} />
       </Routes>
     </Provider>,
   );
@@ -400,7 +512,20 @@ it("lets the deployment owner create and switch to the first project", async () 
     }
     return { data: { projects: [...projects] } };
   });
-  show(<ProjectNavigation />);
+  show(
+    <Routes>
+      <Route
+        path="/s/:spaceSlug"
+        element={
+          <ProjectNavigation
+            currentSpace={{ id: "general", projectId: null }}
+          />
+        }
+      />
+      <Route path="/projects/:projectId" element={<ProjectNavigation />} />
+    </Routes>,
+    "/s/general",
+  );
   fireEvent.click(
     await screen.findByRole("button", { name: "Switch project" }),
   );
