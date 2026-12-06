@@ -9,7 +9,10 @@ import {
 } from "@testing-library/react";
 import { BrowserRouter, Route, Routes, useParams } from "react-router-dom";
 import { MantineProvider } from "@mantine/core";
-import { Provider } from "jotai";
+import { createStore, Provider } from "jotai";
+import { treeDataAtom } from "../atoms/tree-data-atom";
+import { openTreeNodesAtom } from "../atoms/open-tree-nodes-atom";
+import type { SpaceTreeNode } from "../types";
 import { afterEach, expect, it, vi } from "vitest";
 import SpaceTree from "./space-tree";
 
@@ -29,12 +32,20 @@ const pages = {
   ],
 };
 
+const { breadcrumbs, childrenOf } = vi.hoisted(() => ({
+  breadcrumbs: vi.fn(),
+  childrenOf: vi.fn(),
+}));
+vi.mock("@/features/page/services/page-service", () => ({
+  getPageBreadcrumbs: breadcrumbs,
+}));
 const current = vi.hoisted(() => ({ page: undefined as object | undefined }));
 vi.mock("@/main.tsx", () => ({ queryClient: {} }));
 vi.mock("@/features/page/queries/page-query", () => ({
   useGetRootSidebarPagesQuery: () => ({ data: pages }),
   usePageQuery: () => ({ data: current.page }),
   useUpdatePageMutation: () => ({}),
+  fetchAllAncestorChildren: childrenOf,
 }));
 vi.mock("../hooks/use-tree-mutation", () => ({ useTreeMutation: () => ({}) }));
 vi.mock("./space-tree-node-menu", () => ({ NodeMenu: () => null }));
@@ -59,7 +70,7 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-function renderTree() {
+function renderTree(store = createStore()) {
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener() {},
@@ -78,7 +89,7 @@ function renderTree() {
   }
   render(
     <MantineProvider env="test">
-      <Provider>
+      <Provider store={store}>
         <BrowserRouter>
           <Suspense fallback={null}>
             <Routes>
@@ -201,4 +212,36 @@ it("follows Back when the clicked route has not committed yet", async () => {
   expect(window.location.pathname).toBe("/s/team/p/first-0");
   expect(row("First").getAttribute("aria-selected")).toBe("true");
   await finish();
+});
+
+it("reveals a cached linked page and preserves unrelated expanded branches", () => {
+  const store = createStore();
+  const child = { id: "child", slugId: "0", name: "Linked page", spaceId: "team" };
+  store.set(treeDataAtom, [{
+    id: "Second", name: "Second", spaceId: "team", hasChildren: true, children: [child],
+  }] as SpaceTreeNode[]);
+  store.set(openTreeNodesAtom, { Second: false, other: true });
+  current.page = child;
+  renderTree(store);
+
+  expect(row("Linked page").getAttribute("aria-selected")).toBe("true");
+  expect(store.get(openTreeNodesAtom)).toEqual({ Second: true, other: true });
+});
+
+
+it("loads missing descendants below a cached ancestor when following a deep link", async () => {
+  const store = createStore();
+  const leaf = { id: "leaf", name: "Deep link", slugId: "0", spaceId: "team", children: [] };
+  const branch = { id: "branch", name: "Branch", spaceId: "team", hasChildren: true, children: [] };
+  const root = { id: "Second", name: "Second", spaceId: "team", hasChildren: true, children: [branch] };
+  store.set(treeDataAtom, [root] as SpaceTreeNode[]);
+  breadcrumbs.mockResolvedValue([root, branch, leaf]);
+  childrenOf.mockImplementation(async ({ pageId }) => pageId === root.id ? [branch] : [leaf]);
+  current.page = leaf;
+  renderTree(store);
+
+  const linked = await screen.findByRole("treeitem", { name: "Deep link" });
+  expect(linked.getAttribute("aria-level")).toBe("3");
+  expect(linked.getAttribute("aria-selected")).toBe("true");
+  expect(store.get(openTreeNodesAtom)).toEqual({ Second: true, branch: true });
 });

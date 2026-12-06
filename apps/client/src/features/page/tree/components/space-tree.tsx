@@ -4,13 +4,14 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Group, Text } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
+import { getApiErrorMessage } from "@/lib/api-error";
 import {
   fetchAllAncestorChildren,
   useGetRootSidebarPagesQuery,
@@ -22,7 +23,6 @@ import { openTreeNodesAtom } from "@/features/page/tree/atoms/open-tree-nodes-at
 import { useTreeMutation } from "@/features/page/tree/hooks/use-tree-mutation.ts";
 import {
   buildTree,
-  buildTreeWithChildren,
   findPageInTree,
   mergeRootTrees,
   spaceRoots,
@@ -32,7 +32,6 @@ import { SpaceTreeNode } from "@/features/page/tree/types.ts";
 import { getPageTitle } from "@/features/page/page.utils";
 import { treeModel } from "@/features/page/tree/model/tree-model";
 import { getPageBreadcrumbs } from "@/features/page/services/page-service.ts";
-import { IPage } from "@/features/page/types/page.types.ts";
 import { extractPageSlugId } from "@/lib";
 import { DocTree, type RenderRowProps } from "./doc-tree";
 import { SpaceTreeRow } from "./space-tree-row";
@@ -69,8 +68,6 @@ export default function SpaceTree({
     pathname: string;
   }>();
   const [isDataLoaded, setIsDataLoaded] = useState(false);
-  const spaceIdRef = useRef(spaceId);
-  spaceIdRef.current = spaceId;
   const pageId = extractPageSlugId(pageSlug);
   const { data: currentPage } = usePageQuery({ pageId });
 
@@ -145,80 +142,53 @@ export default function SpaceTree({
   }, [pagesData, hasNextPage, spaceId]);
 
   useEffect(() => {
-    const effectSpaceId = spaceId;
+    if (!isDataLoaded || !currentPage?.id || currentPage.spaceId !== spaceId)
+      return;
+    let cancelled = false;
 
-    const fetchData = async () => {
-      if (isDataLoaded && currentPage) {
-        // check if pageId node is present in the tree
-        const node = treeModel.find(data, currentPage.id);
-        if (node) {
-          // if node is found, no need to traverse its ancestors
-          return;
-        }
+    function expandAncestors(ancestors: { id: string }[]) {
+      if (!ancestors.length) return;
+      setOpenTreeNodes((prev) => ({
+        ...prev,
+        ...Object.fromEntries(ancestors.map(({ id }) => [id, true])),
+      }));
+    }
 
-        // if not found, fetch and build its ancestors and their children
-        if (!currentPage.id) return;
-        const ancestors = await getPageBreadcrumbs(currentPage.id);
-
-        if (spaceIdRef.current !== effectSpaceId) return;
-
-        if (ancestors && ancestors.length > 1) {
-          let flatTreeItems = [...buildTree(ancestors)];
-
-          const fetchAndUpdateChildren = async (ancestor: IPage) => {
-            // we don't want to fetch the children of the opened page
-            if (ancestor.id === currentPage.id) return;
-            const children = await fetchAllAncestorChildren({
-              pageId: ancestor.id,
-              spaceId: ancestor.spaceId,
-            });
-
-            flatTreeItems = [
-              ...flatTreeItems,
-              ...children.filter(
-                (child) => !flatTreeItems.some((item) => item.id === child.id),
-              ),
-            ];
-          };
-
-          const fetchPromises = ancestors.map((ancestor) =>
-            fetchAndUpdateChildren(ancestor),
-          );
-
-          Promise.all(fetchPromises).then(() => {
-            if (spaceIdRef.current !== effectSpaceId) return;
-
-            // build tree with children
-            const ancestorsTree = buildTreeWithChildren(flatTreeItems);
-            // child of root page we're attaching the built ancestors to
-            const rootChild = ancestorsTree[0];
-
-            // attach built ancestors to tree using functional updater
-            setData((currentData) =>
-              treeModel.appendChildren(
-                currentData,
-                rootChild.id,
-                rootChild.children ?? [],
-              ),
-            );
-
-            // open all ancestors of the current page. DocTree picks up the
-            // selectedId change and scrolls the row into view on its own once
-            // flat contains it.
-            setOpenTreeNodes((prev) => {
-              const next = { ...prev };
-              for (const a of ancestors) {
-                if (a.id !== currentPage.id) next[a.id] = true;
-              }
-              return next;
-            });
-          });
-        }
+    async function revealPage() {
+      const path = treeModel.path(data, currentPage.id);
+      if (path) {
+        expandAncestors(path.slice(0, -1));
+        return;
       }
-    };
 
-    fetchData();
-  }, [isDataLoaded, currentPage?.id]);
+      const pathPages = await getPageBreadcrumbs(currentPage.id);
+      if (cancelled) return;
+      const ancestors = pathPages.filter((node) => node.id !== currentPage.id);
+      const children = await Promise.all(
+        ancestors.map(({ id }) => fetchAllAncestorChildren({ pageId: id, spaceId })),
+      );
+      if (cancelled) return;
+      setData((roots) =>
+        ancestors.reduce(
+          (tree, { id }, i) => treeModel.appendChildren(tree, id, children[i]),
+          roots,
+        ),
+      );
+      expandAncestors(ancestors);
+    }
+
+    revealPage().catch((error) => {
+      if (!cancelled) {
+        notifications.show({
+          color: "red",
+          message: getApiErrorMessage(error, t("Something went wrong")),
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDataLoaded, spaceId, currentPage?.id, currentPage?.spaceId]);
 
   const handleToggle = useCallback(
     async (id: string, isOpen: boolean) => {
