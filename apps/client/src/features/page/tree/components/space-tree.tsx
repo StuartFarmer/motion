@@ -1,4 +1,4 @@
-import { useAtom } from "jotai";
+import { useAtom, useStore } from "jotai";
 import {
   useCallback,
   useEffect,
@@ -53,6 +53,7 @@ export default function SpaceTree({
   const { t } = useTranslation();
   const location = useLocation();
   const { pageSlug } = useParams();
+  const store = useStore();
   const [data, setData] = useAtom(treeDataAtom);
   const { handleMove } = useTreeMutation(spaceId);
   const {
@@ -141,6 +142,50 @@ export default function SpaceTree({
     setIsDataLoaded(true);
   }, [pagesData, hasNextPage, spaceId]);
 
+  const loadExpanded = useCallback(
+    async function loadNodes(nodes: SpaceTreeNode[], signal?: AbortSignal) {
+      await Promise.all(
+        nodes.map(async (node) => {
+          if (
+            signal?.aborted ||
+            !node.hasChildren ||
+            !store.get(openTreeNodesAtom)[node.id]
+          )
+            return;
+          let children = node.children;
+          if (!children?.length) {
+            children = await fetchAllAncestorChildren({
+              pageId: node.id,
+              spaceId: node.spaceId,
+            });
+            if (signal?.aborted) return;
+            setData((tree) =>
+              treeModel.appendChildren(tree, node.id, children),
+            );
+          }
+          await loadNodes(children, signal);
+        }),
+      );
+    },
+    [store, setData],
+  );
+
+  useEffect(() => {
+    if (!isDataLoaded) return;
+    const controller = new AbortController();
+    loadExpanded(
+      spaceRoots(store.get(treeDataAtom), spaceId),
+      controller.signal,
+    ).catch((error) => {
+      if (!controller.signal.aborted)
+        notifications.show({
+          color: "red",
+          message: getApiErrorMessage(error, t("Something went wrong")),
+        });
+    });
+    return () => controller.abort();
+  }, [store, loadExpanded, isDataLoaded, spaceId]);
+
   useEffect(() => {
     if (!isDataLoaded || !currentPage?.id || currentPage.spaceId !== spaceId)
       return;
@@ -165,7 +210,9 @@ export default function SpaceTree({
       if (cancelled) return;
       const ancestors = pathPages.filter((node) => node.id !== currentPage.id);
       const children = await Promise.all(
-        ancestors.map(({ id }) => fetchAllAncestorChildren({ pageId: id, spaceId })),
+        ancestors.map(({ id }) =>
+          fetchAllAncestorChildren({ pageId: id, spaceId }),
+        ),
       );
       if (cancelled) return;
       setData((roots) =>
@@ -188,26 +235,23 @@ export default function SpaceTree({
     return () => {
       cancelled = true;
     };
-  }, [isDataLoaded, spaceId, currentPage?.id, currentPage?.spaceId]);
+  }, [
+    isDataLoaded,
+    spaceId,
+    currentPage?.id,
+    currentPage?.spaceId,
+    location.key,
+  ]);
 
   const handleToggle = useCallback(
     async (id: string, isOpen: boolean) => {
       setOpenTreeNodes((prev) => ({ ...prev, [id]: isOpen }));
       if (isOpen) {
         const node = treeModel.find(data, id) as SpaceTreeNode | null;
-        if (
-          node?.hasChildren &&
-          (!node.children || node.children.length === 0)
-        ) {
-          const fetched = await fetchAllAncestorChildren({
-            pageId: id,
-            spaceId: node.spaceId,
-          });
-          setData((prev) => treeModel.appendChildren(prev, id, fetched));
-        }
+        if (node) await loadExpanded([node]);
       }
     },
-    [data, setOpenTreeNodes, setData],
+    [data, setOpenTreeNodes, loadExpanded],
   );
 
   const filteredData = useMemo(
@@ -215,6 +259,19 @@ export default function SpaceTree({
     [data, spaceId],
   );
   const table = useTableViewRows(filteredData, currentPage, spaceId);
+  useEffect(() => {
+    if (table.linkedView && table.parentId) {
+      setOpenTreeNodes((prev) =>
+        prev[table.parentId] ? prev : { ...prev, [table.parentId]: true },
+      );
+    }
+  }, [
+    table.linkedView,
+    table.parentId,
+    table.selectedId,
+    location.key,
+    setOpenTreeNodes,
+  ]);
   const sections = useMemo(
     () => ({
       pages: table.roots.filter((root) => !root.isFullPageTable),

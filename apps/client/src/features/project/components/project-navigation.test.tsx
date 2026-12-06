@@ -1,6 +1,7 @@
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -9,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { Link, MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
 import { createStore, Provider } from "jotai";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
@@ -28,13 +29,6 @@ vi.mock("@/features/home/components/home-ai-prompt", () => ({
   default: () => null,
 }));
 vi.mock("@/lib/api-client", () => ({ default: { post } }));
-const getSpaces = vi.hoisted(() => vi.fn());
-vi.mock("@/features/space/services/space-service", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("@/features/space/services/space-service")
-  >()),
-  getSpaces,
-}));
 vi.mock("@/main.tsx", async () => ({
   queryClient: new (await import("@tanstack/react-query")).QueryClient(),
 }));
@@ -108,7 +102,6 @@ beforeEach(() => {
   role.isOwner = false;
   role.canCreateProjects = false;
   vi.resetAllMocks();
-  getSpaces.mockResolvedValue({ items: [currentSpace], meta: {} });
 });
 afterEach(cleanup);
 
@@ -125,135 +118,58 @@ function show(element: ReactElement, initialEntry = "/") {
   );
 }
 
-it("shows a space guest their parent project and granted space without management actions", async () => {
+it("shows the current space to a guest without offering management actions", async () => {
   post.mockResolvedValue({ data: { projects: [project] } });
   show(<ProjectNavigation scope="space" currentSpace={currentSpace} />);
-  const trigger = await screen.findByRole("button", { name: "Switch space" });
-  expect(trigger.textContent).toContain(space.name);
-  expect(screen.queryByRole("menu")).toBeNull();
-  fireEvent.click(trigger);
-  const selected = await screen.findByRole("menuitem", { name: space.name });
-  expect(selected.getAttribute("href")).toBe("/s/design");
-  expect(selected.getAttribute("aria-current")).toBe("page");
-  expect(screen.getByText(project.name)).toBeTruthy();
-  for (const name of [
-    "Create project",
-    "Create space",
-    "Invite members",
-    "Manage project access",
-  ]) {
-    expect(screen.queryByRole("menuitem", { name })).toBeNull();
-  }
+  await screen.findByText(space.name);
+  expect(screen.queryByRole("button", { name: "Space options" })).toBeNull();
   expect(post.mock.calls.map(([url]) => url)).toEqual(["/projects/list"]);
 });
 
-it("keeps the project and space switchers on the project overview and off workspace pages", async () => {
-  post.mockResolvedValue({ data: { projects: [project, studio] } });
-  show(
-    <Routes>
-      <Route
-        element={
-          <>
-            <ProjectNavigation />
-            <ProjectNavigation scope="space" />
-            <Link to="/home">Home</Link>
-            <Link to="/favorites">Favorites</Link>
-            <Link to="/spaces">Spaces</Link>
-            <Outlet />
-          </>
-        }
-      >
-        <Route path="/projects/:projectId" element={null} />
-        <Route path="/favorites" element={null} />
-        <Route path="/spaces" element={null} />
-        <Route path="/home" element={null} />
-      </Route>
-    </Routes>,
-    "/projects/p",
-  );
-  const trigger = await screen.findByRole("button", { name: "Switch project" });
-  expect(trigger.textContent).toBe("Atlas");
-  fireEvent.click(trigger);
-  await screen.findByRole("menuitem", { name: "Studio" });
-  expect(screen.queryByRole("menuitem", { name: "Design" })).toBeNull();
-  fireEvent.click(screen.getByRole("menuitem", { name: "Studio" }));
-  await waitFor(() => expect(trigger.textContent).toContain("Studio"));
-  fireEvent.click(screen.getByRole("button", { name: "Switch space" }));
-  expect(screen.queryByRole("menuitem", { name: "Studio" })).toBeNull();
-  expect(
-    (await screen.findByRole("menuitem", { name: "Research" })).getAttribute(
-      "href",
-    ),
-  ).toBe("/s/research");
-  expect(screen.queryByRole("menuitem", { name: "Design" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Switch space" }));
-
-  for (const name of ["Favorites", "Home", "Favorites", "Spaces"]) {
-    fireEvent.click(screen.getByRole("link", { name }));
-    expect(screen.queryByRole("button", { name: "Switch project" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Switch space" })).toBeNull();
-  }
-});
-
-it("lists paginated spaces in the Home sidebar and closes it when a row is opened", async () => {
+it("drills from Home to a project's spaces and returns to the last Home section", async () => {
   const store = createStore();
   store.set(mobileSidebarAtom, true);
   post.mockImplementation(async (route) => ({
     data:
       route === "/projects/list"
-        ? { projects: [project] }
+        ? { projects: [project, studio] }
         : { items: [], meta: {} },
   }));
-  getSpaces.mockImplementation(async ({ cursor }) =>
-    cursor
-      ? {
-          items: [
-            { id: "solo", slug: "solo", name: "Personal", projectId: null },
-          ],
-          meta: {},
-        }
-      : { items: [currentSpace], meta: { nextCursor: "next" } },
-  );
   show(
     <Provider store={store}>
-      <HelmetProvider>
-        <Routes>
-          <Route
-            path="/home"
-            element={
-              <>
-                <GlobalSidebar />
-                <main>
-                  <Home />
-                </main>
-              </>
-            }
-          />
-          <Route path="/s/solo" element={<h1>Personal space</h1>} />
-        </Routes>
-      </HelmetProvider>
+      <Routes>
+        <Route path="/home" element={<GlobalSidebar />} />
+        <Route path="/favorites" element={<GlobalSidebar />} />
+        <Route path="/projects/:projectId" element={<GlobalSidebar />} />
+        <Route path="/s/design" element={<h1>Design content</h1>} />
+      </Routes>
     </Provider>,
     "/home",
   );
-  const sidebar = within(
-    screen.getByRole("region", { name: "Spaces you belong to" }),
-  );
-  expect(
-    (await sidebar.findByRole("link", { name: "Design" })).getAttribute("href"),
-  ).toBe("/s/design");
-  expect(
-    within(screen.getByRole("main")).getByText("Recent activity"),
-  ).toBeTruthy();
-  expect(
-    within(screen.getByRole("main")).queryByText("Spaces you belong to"),
-  ).toBeNull();
-  fireEvent.click(sidebar.getByRole("button", { name: "Load more" }));
-  fireEvent.click(await sidebar.findByRole("link", { name: "Personal" }));
-  await screen.findByRole("heading", { name: "Personal space" });
-  expect(getSpaces).toHaveBeenLastCalledWith(
-    expect.objectContaining({ status: "active", cursor: "next" }),
-  );
+  fireEvent.click(screen.getByRole("link", { name: "Favorites" }));
+  act(() => store.set(mobileSidebarAtom, true));
+  const projects = within(screen.getByRole("region", { name: "Projects" }));
+  fireEvent.click(await projects.findByRole("link", { name: "Atlas" }));
   expect(store.get(mobileSidebarAtom)).toBe(false);
+  const spaces = within(screen.getByRole("region", { name: "Spaces" }));
+  expect(
+    (await spaces.findByRole("link", { name: "Design" })).getAttribute("href"),
+  ).toBe("/s/design");
+  expect(spaces.queryByRole("link", { name: "Research" })).toBeNull();
+  expect(
+    screen.getByRole("link", { name: "Back to Home" }).getAttribute("href"),
+  ).toBe("/favorites");
+  fireEvent.click(screen.getByRole("link", { name: "Back to Home" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Studio" }));
+  expect(
+    (await screen.findByRole("link", { name: "Research" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/s/research");
+  fireEvent.click(screen.getByRole("link", { name: "Back to Home" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Atlas" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Design" }));
+  await screen.findByRole("heading", { name: "Design content" });
 });
 
 it("opens the project overview from an existing Home project link", async () => {
@@ -271,64 +187,6 @@ it("opens the project overview from an existing Home project link", async () => 
   expect(
     screen.getByRole("link", { name: space.name }).getAttribute("href"),
   ).toBe("/s/design");
-});
-
-it("switches between projects and offers unassigned spaces from the workspace list", async () => {
-  post.mockResolvedValue({ data: { projects: [project, studio] } });
-  const personal = {
-    ...space,
-    id: "personal",
-    slug: "personal",
-    name: "Personal",
-    projectId: null,
-  };
-  getSpaces.mockImplementation(async ({ cursor }) =>
-    cursor
-      ? { items: [personal], meta: { hasNextPage: false } }
-      : {
-          items: [currentSpace, research],
-          meta: { hasNextPage: true, nextCursor: "page2" },
-        },
-  );
-  show(
-    <Routes>
-      <Route
-        path="/"
-        element={
-          <ProjectNavigation scope="space" currentSpace={currentSpace} />
-        }
-      />
-      <Route
-        path="/s/research"
-        element={<ProjectNavigation scope="space" currentSpace={research} />}
-      />
-    </Routes>,
-  );
-  const trigger = await screen.findByRole("button", { name: "Switch space" });
-  expect(getSpaces).not.toHaveBeenCalled();
-  fireEvent.click(trigger);
-  fireEvent.click(await screen.findByRole("menuitem", { name: research.name }));
-  await waitFor(() => expect(trigger.textContent).toContain(research.name));
-  fireEvent.click(trigger);
-  expect(
-    (await screen.findByRole("menuitem", { name: space.name })).getAttribute(
-      "href",
-    ),
-  ).toBe("/s/design");
-  expect(
-    screen
-      .getByRole("menuitem", { name: research.name })
-      .getAttribute("aria-current"),
-  ).toBe("page");
-  fireEvent.click(screen.getByRole("menuitem", { name: "Load more" }));
-  expect(
-    (await screen.findByRole("menuitem", { name: personal.name })).getAttribute(
-      "href",
-    ),
-  ).toBe("/s/personal");
-  expect(getSpaces).toHaveBeenLastCalledWith(
-    expect.objectContaining({ status: "active", cursor: "page2" }),
-  );
 });
 
 it("opens settings for the current space and addresses invitations to that space", async () => {
@@ -355,7 +213,7 @@ it("opens settings for the current space and addresses invitations to that space
       onSpaceSettings={settings}
     />,
   );
-  const trigger = await screen.findByRole("button", { name: "Switch space" });
+  const trigger = await screen.findByRole("button", { name: "Space options" });
   fireEvent.click(trigger);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
   expect(settings).toHaveBeenCalledOnce();
@@ -385,8 +243,7 @@ it("lets appointed project admins create a private space without allowing projec
     data: { projects: [{ ...project, role: "admin", canManage: true }] },
   });
   show(<ProjectNavigation scope="space" currentSpace={currentSpace} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Switch space" }));
-  await screen.findByRole("menuitem", { name: space.name });
+  fireEvent.click(await screen.findByRole("button", { name: "Space options" }));
   expect(screen.queryByRole("menuitem", { name: project.name })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "Invite members" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "Create project" })).toBeNull();
@@ -429,14 +286,11 @@ it("keeps settings and invitations scoped to the current project on a space rout
       : { data: { members: [] } },
   );
   show(<ProjectNavigation currentSpace={currentSpace} />);
-  const trigger = await screen.findByRole("button", { name: "Switch project" });
+  const trigger = await screen.findByRole("button", {
+    name: "Project options",
+  });
   expect(trigger.textContent).toContain(project.name);
   fireEvent.click(trigger);
-  expect(
-    (await screen.findByRole("menuitem", { name: project.name })).getAttribute(
-      "aria-current",
-    ),
-  ).toBe("page");
   expect(screen.queryByRole("menuitem", { name: "Create space" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: space.name })).toBeNull();
   fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
@@ -461,43 +315,6 @@ it("keeps settings and invitations scoped to the current project on a space rout
       accessRole: "reader",
     }),
   );
-});
-
-it("keeps personal spaces outside any project until a project is selected", async () => {
-  post.mockResolvedValue({
-    data: { projects: [{ ...project, canManage: true }] },
-  });
-  const store = createStore();
-  store.set(mobileSidebarAtom, true);
-  show(
-    <Provider store={store}>
-      <Routes>
-        <Route
-          path="/"
-          element={
-            <ProjectNavigation
-              currentSpace={{ id: "personal", projectId: null }}
-            />
-          }
-        />
-        <Route path="/projects/:projectId" element={<ProjectNavigation />} />
-      </Routes>
-    </Provider>,
-  );
-  const trigger = await screen.findByRole("button", { name: "Switch project" });
-  expect(trigger.textContent).toBe("Projects");
-  fireEvent.click(trigger);
-  const option = await screen.findByRole("menuitem", { name: project.name });
-  expect(option.hasAttribute("aria-current")).toBe(false);
-  expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull();
-  expect(screen.queryByRole("menuitem", { name: "Invite members" })).toBeNull();
-  fireEvent.click(option);
-  await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Switch project" }).textContent,
-    ).toBe(project.name),
-  );
-  expect(store.get(mobileSidebarAtom)).toBe(false);
 });
 
 it("lets the deployment owner create and switch to the first project", async () => {
@@ -527,17 +344,14 @@ it("lets the deployment owner create and switch to the first project", async () 
     "/s/general",
   );
   fireEvent.click(
-    await screen.findByRole("button", { name: "Switch project" }),
-  );
-  fireEvent.click(
-    await screen.findByRole("menuitem", { name: "Create project" }),
+    await screen.findByRole("button", { name: "Create project" }),
   );
   const name = await screen.findByLabelText(/Project name/);
   fireEvent.change(name, { target: { value: "New project" } });
   fireEvent.submit(name.closest("form"));
   await waitFor(() =>
     expect(
-      screen.getByRole("button", { name: "Switch project" }).textContent,
+      screen.getByRole("button", { name: "Project options" }).textContent,
     ).toContain("New project"),
   );
   expect(post).toHaveBeenCalledWith(

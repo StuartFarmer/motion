@@ -1,11 +1,11 @@
 import { Text, SimpleGrid, Card, rem, Group, Box, Button, Title, Badge } from "@mantine/core";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { useSpaceDestination } from "@/features/space/last-space-page";
 import { useTranslation } from "react-i18next";
 import { useFavoritesQuery } from "@/features/favorite/queries/favorite-query";
 import { CustomAvatar } from "@/components/ui/custom-avatar";
 import { AvatarIconType } from "@/features/attachments/types/attachment.types";
-import { getSpaceUrl } from "@/lib/config";
 import { prefetchSpace } from "@/features/space/queries/space-query";
 import StarButton from "@/features/favorite/components/star-button";
 import { IconChevronDown } from "@tabler/icons-react";
@@ -14,6 +14,7 @@ import spaceClasses from "../space-grid.module.css";
 const INITIAL_COUNT = 8;
 
 export default function FavoriteSpacesGrid() {
+  const spaceDestination = useSpaceDestination();
   const { t } = useTranslation();
   const { data } = useFavoritesQuery("space");
   const [expanded, setExpanded] = useState(false);
@@ -41,7 +42,7 @@ export default function FavoriteSpacesGrid() {
             p="xs"
             radius="md"
             component={Link}
-            to={getSpaceUrl(fav.space!.slug)}
+            to={spaceDestination(fav.space!)}
             onMouseEnter={() =>
               prefetchSpace(fav.space!.slug, fav.space!.id)
             }

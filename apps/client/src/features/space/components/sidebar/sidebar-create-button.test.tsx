@@ -19,6 +19,7 @@ import { SpaceSidebar } from "./space-sidebar";
 const create = vi.hoisted(() => vi.fn());
 const space = vi.hoisted(() => ({
   id: "team-id",
+  projectId: null as string | null,
   slug: "team",
   archivedAt: null as string | null,
   membership: { permissions: [{ action: "manage", subject: "page" }] },
@@ -48,6 +49,7 @@ vi.mock("@/features/page/tree/components/space-tree-node-menu", () => ({
 vi.mock("@/components/ui/emoji-picker", () => ({ default: () => null }));
 vi.mock("@/lib/config", () => ({
   getSpaceUrl: (slug: string) => "/s/" + slug,
+  getProjectUrl: (id: string) => "/projects/" + id,
   isBetaPublicSpaces: () => false,
   isCloud: () => false,
 }));
@@ -66,6 +68,7 @@ vi.mock("react-i18next", () => ({
 beforeEach(() => {
   space.membership.permissions = [{ action: "manage", subject: "page" }];
   space.archivedAt = null;
+  space.projectId = null;
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener() {},
@@ -288,3 +291,17 @@ it.each(["reader", "archived"])(
     ).toBeNull();
   },
 );
+
+it("links a space to its parent project and an unassigned space to Home", () => {
+  space.projectId = "atlas";
+  renderSidebar();
+  expect(
+    screen.getByRole("link", { name: "Back to project" }).getAttribute("href"),
+  ).toBe("/projects/atlas");
+  cleanup();
+  space.projectId = null;
+  renderSidebar();
+  expect(
+    screen.getByRole("link", { name: "Back to Home" }).getAttribute("href"),
+  ).toBe("/home");
+});

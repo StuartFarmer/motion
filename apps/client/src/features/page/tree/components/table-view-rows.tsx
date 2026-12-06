@@ -91,6 +91,7 @@ export function useTableViewRows(
     return {
       roots: insert(roots),
       parentId: page.id,
+      linkedView: new URLSearchParams(search).get("view." + blockId) === active,
       selectedId: page.id + "/" + active,
     };
   }, [roots, page?.id, page?.spaceId, page?.slugId, attrs, search, spaceId, t]);

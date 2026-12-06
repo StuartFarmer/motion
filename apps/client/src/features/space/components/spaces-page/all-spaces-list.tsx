@@ -19,11 +19,11 @@ import {
   useUnwatchSpaceMutation,
 } from "@/features/space/queries/space-watcher-query";
 import { Link } from "react-router-dom";
+import { useSpaceDestination } from "@/features/space/last-space-page";
 import { useTranslation } from "react-i18next";
 import React, { useState } from "react";
 import { useDisclosure } from "@mantine/hooks";
 import { formatMemberCount } from "@/lib";
-import { getSpaceUrl } from "@/lib/config";
 import { prefetchSpace } from "@/features/space/queries/space-query";
 import { SearchInput } from "@/components/common/search-input";
 import Paginate from "@/components/common/paginate";
@@ -100,6 +100,7 @@ export default function AllSpacesList({
   onNext,
   onPrev,
 }: AllSpacesListProps) {
+  const spaceDestination = useSpaceDestination();
   const { t } = useTranslation();
   const watchedIds = useWatchedSpaceIds();
   const [settingsOpened, { open: openSettings, close: closeSettings }] =
@@ -151,7 +152,7 @@ export default function AllSpacesList({
                       }}
                       className={clsx(classes.spaceLink, rowClasses.link)}
                       component={Link}
-                      to={getSpaceUrl(space.slug)}
+                      to={spaceDestination(space)}
                     >
                       <Group
                         gap="sm"

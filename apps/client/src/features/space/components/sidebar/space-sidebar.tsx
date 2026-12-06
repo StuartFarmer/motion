@@ -1,28 +1,38 @@
 import {
   ActionIcon,
+  Badge,
+  Group,
+  Text,
   Menu,
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
 import {
   IconArrowDown,
+  IconArrowLeft,
   IconDots,
   IconHome,
   IconSearch,
   IconSettings,
   IconTemplate,
   IconTrash,
+  IconWorld,
 } from "@tabler/icons-react";
 import classes from "./space-sidebar.module.css";
 import React from "react";
-import { useAtom } from "jotai";
+import { lastHomeLocationAtom } from "@/features/home/atoms/home-tab-atom";
+import { useAtom, useAtomValue } from "jotai";
 import { useTreeMutation } from "@/features/page/tree/hooks/use-tree-mutation.ts";
 import { Link, useLocation, useParams } from "react-router-dom";
 import clsx from "clsx";
 import { useDisclosure } from "@mantine/hooks";
 import SpaceSettingsModal from "@/features/space/components/settings-modal.tsx";
 import { useGetSpaceBySlugQuery } from "@/features/space/queries/space-query.ts";
-import { getSpaceUrl } from "@/lib/config.ts";
+import {
+  getProjectUrl,
+  getSpaceUrl,
+  isBetaPublicSpaces,
+} from "@/lib/config.ts";
 import SpaceTree from "@/features/page/tree/components/space-tree.tsx";
 import { useSpaceAbility } from "@/features/space/permissions/use-space-ability.ts";
 import {
@@ -47,6 +57,7 @@ import { ErrorBoundary } from "react-error-boundary";
 export function SpaceSidebar() {
   const { t } = useTranslation();
   const location = useLocation();
+  const lastHome = useAtomValue(lastHomeLocationAtom);
   const [opened, { open: openSettings, close: closeSettings }] =
     useDisclosure(false);
   const [mobileSidebarOpened] = useAtom(mobileSidebarAtom);
@@ -86,7 +97,39 @@ export function SpaceSidebar() {
             marginBottom: 3,
           }}
         >
-          <ProjectNavigation currentSpace={space} />
+          <Link
+            className={classes.menu}
+            to={space.projectId ? getProjectUrl(space.projectId) : lastHome}
+            onClick={() => {
+              if (mobileSidebarOpened) toggleMobileSidebar();
+            }}
+          >
+            <span className={classes.menuItemInner}>
+              <IconArrowLeft className={classes.menuItemIcon} size={18} />
+              {space.projectId ? t("Back to project") : t("Back to Home")}
+            </span>
+          </Link>
+          {space.projectId && !space.archivedAt ? (
+            <ProjectNavigation
+              scope="space"
+              currentSpace={space}
+              onSpaceSettings={openSettings}
+            />
+          ) : (
+            <Group gap="xs" px="xs" wrap="nowrap">
+              <Text fw={600} size="sm" truncate>
+                {space.name}
+              </Text>
+              {space.archivedAt && (
+                <Badge size="xs" color="gray">
+                  {t("Archived")}
+                </Badge>
+              )}
+              {isBetaPublicSpaces() && space.isPublished && (
+                <IconWorld size={14} aria-label={t("This space is public")} />
+              )}
+            </Group>
+          )}
         </div>
 
         <div className={classes.section}>
