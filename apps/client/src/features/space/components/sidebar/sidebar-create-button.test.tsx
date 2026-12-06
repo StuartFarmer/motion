@@ -19,6 +19,7 @@ import { SpaceSidebar } from "./space-sidebar";
 const create = vi.hoisted(() => vi.fn());
 const space = vi.hoisted(() => ({
   id: "team-id",
+  name: "Team",
   projectId: null as string | null,
   slug: "team",
   archivedAt: null as string | null,
@@ -48,6 +49,7 @@ vi.mock("@/features/page/tree/components/space-tree-node-menu", () => ({
 }));
 vi.mock("@/components/ui/emoji-picker", () => ({ default: () => null }));
 vi.mock("@/lib/config", () => ({
+  getAvatarUrl: () => undefined,
   getSpaceUrl: (slug: string) => "/s/" + slug,
   getProjectUrl: (id: string) => "/projects/" + id,
   isBetaPublicSpaces: () => false,
@@ -295,6 +297,8 @@ it.each(["reader", "archived"])(
 it("links a space to its parent project and an unassigned space to Home", () => {
   space.projectId = "atlas";
   renderSidebar();
+  expect(screen.getByRole("heading", { name: "Team" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Space options" })).toBeNull();
   expect(
     screen.getByRole("link", { name: "Back to project" }).getAttribute("href"),
   ).toBe("/projects/atlas");

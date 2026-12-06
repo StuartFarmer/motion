@@ -118,12 +118,14 @@ function show(element: ReactElement, initialEntry = "/") {
   );
 }
 
-it("shows the current space to a guest without offering management actions", async () => {
+it("keeps invitation and creation actions out of a space guest's sidebar", async () => {
   post.mockResolvedValue({ data: { projects: [project] } });
-  show(<ProjectNavigation scope="space" currentSpace={currentSpace} />);
-  await screen.findByText(space.name);
-  expect(screen.queryByRole("button", { name: "Space options" })).toBeNull();
-  expect(post.mock.calls.map(([url]) => url)).toEqual(["/projects/list"]);
+  show(
+    <ProjectNavigation currentSpace={currentSpace} onSpaceSettings={vi.fn()} />,
+  );
+  await screen.findByRole("button", { name: "Space settings" });
+  expect(screen.queryByRole("button", { name: "Invite members" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Create space" })).toBeNull();
 });
 
 it("drills from Home to a project's spaces and returns to the last Home section", async () => {
@@ -208,19 +210,15 @@ it("opens settings for the current space and addresses invitations to that space
   );
   show(
     <ProjectNavigation
-      scope="space"
       currentSpace={currentSpace}
       onSpaceSettings={settings}
     />,
   );
-  const trigger = await screen.findByRole("button", { name: "Space options" });
-  fireEvent.click(trigger);
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }));
-  expect(settings).toHaveBeenCalledOnce();
-  fireEvent.click(trigger);
   fireEvent.click(
-    await screen.findByRole("menuitem", { name: "Invite members" }),
+    await screen.findByRole("button", { name: "Space settings" }),
   );
+  expect(settings).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "Invite members" }));
   await screen.findByRole("dialog", { name: "Invite to Design" });
   expect(
     screen.queryByLabelText("Give access to other open spaces in this project"),
@@ -242,12 +240,21 @@ it("lets appointed project admins create a private space without allowing projec
   post.mockResolvedValue({
     data: { projects: [{ ...project, role: "admin", canManage: true }] },
   });
-  show(<ProjectNavigation scope="space" currentSpace={currentSpace} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Space options" }));
-  expect(screen.queryByRole("menuitem", { name: project.name })).toBeNull();
-  expect(screen.queryByRole("menuitem", { name: "Invite members" })).toBeNull();
-  expect(screen.queryByRole("menuitem", { name: "Create project" })).toBeNull();
-  fireEvent.click(screen.getByRole("menuitem", { name: "Create space" }));
+  show(
+    <Routes>
+      <Route path="/projects/:projectId" element={<GlobalSidebar />} />
+    </Routes>,
+    "/projects/p",
+  );
+  const spaces = within(screen.getByRole("region", { name: "Spaces" }));
+  const create = await spaces.findByRole("button", { name: "Create space" });
+  expect(create.previousElementSibling).toBe(
+    spaces.getByRole("link", { name: "Design" }),
+  );
+  expect(screen.queryByRole("button", { name: "Create project" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Invite People" })).toBeNull();
+  expect(screen.queryByText("Log out")).toBeNull();
+  fireEvent.click(create);
   fireEvent.change(await screen.findByLabelText(/Space name/), {
     target: { value: "Secret plans" },
   });
@@ -272,7 +279,7 @@ it("lets appointed project admins create a private space without allowing projec
   );
 });
 
-it("keeps settings and invitations scoped to the current project on a space route", async () => {
+it("keeps visible settings and invitations scoped to the current project", async () => {
   post.mockImplementation(async (route) =>
     route === "/projects/list"
       ? {
@@ -285,24 +292,23 @@ it("keeps settings and invitations scoped to the current project on a space rout
         }
       : { data: { members: [] } },
   );
-  show(<ProjectNavigation currentSpace={currentSpace} />);
-  const trigger = await screen.findByRole("button", {
-    name: "Project options",
-  });
-  expect(trigger.textContent).toContain(project.name);
-  fireEvent.click(trigger);
-  expect(screen.queryByRole("menuitem", { name: "Create space" })).toBeNull();
-  expect(screen.queryByRole("menuitem", { name: space.name })).toBeNull();
-  fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+  show(
+    <Routes>
+      <Route path="/projects/:projectId" element={<GlobalSidebar />} />
+    </Routes>,
+    "/projects/p",
+  );
+  await screen.findByRole("heading", { name: project.name });
+  expect(screen.queryByRole("button", { name: "Project options" })).toBeNull();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Project settings" }),
+  );
   const settings = await screen.findByRole("dialog", {
     name: "Manage access to Atlas",
   });
   fireEvent.keyDown(settings, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  fireEvent.click(trigger);
-  fireEvent.click(
-    await screen.findByRole("menuitem", { name: "Invite members" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Invite members" }));
   await screen.findByRole("dialog", { name: "Invite to Atlas" });
   const email = screen.getByRole("textbox", { name: "Email" });
   fireEvent.change(email, { target: { value: "guest@example.com" } });
@@ -331,17 +337,10 @@ it("lets the deployment owner create and switch to the first project", async () 
   });
   show(
     <Routes>
-      <Route
-        path="/s/:spaceSlug"
-        element={
-          <ProjectNavigation
-            currentSpace={{ id: "general", projectId: null }}
-          />
-        }
-      />
-      <Route path="/projects/:projectId" element={<ProjectNavigation />} />
+      <Route path="/home" element={<GlobalSidebar />} />
+      <Route path="/projects/:projectId" element={<GlobalSidebar />} />
     </Routes>,
-    "/s/general",
+    "/home",
   );
   fireEvent.click(
     await screen.findByRole("button", { name: "Create project" }),
@@ -349,11 +348,7 @@ it("lets the deployment owner create and switch to the first project", async () 
   const name = await screen.findByLabelText(/Project name/);
   fireEvent.change(name, { target: { value: "New project" } });
   fireEvent.submit(name.closest("form"));
-  await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Project options" }).textContent,
-    ).toContain("New project"),
-  );
+  await screen.findByRole("heading", { name: "New project" });
   expect(post).toHaveBeenCalledWith(
     "/projects/create",
     expect.objectContaining({ name: "New project" }),

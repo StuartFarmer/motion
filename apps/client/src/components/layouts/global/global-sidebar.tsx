@@ -7,7 +7,6 @@ import {
   Tooltip,
 } from "@mantine/core";
 import {
-  IconArrowLeft,
   IconFolder,
   IconHome,
   IconStar,
@@ -38,6 +37,7 @@ import WorkspaceInviteModal from "@/features/workspace/components/members/compon
 import { useHasFeature } from "@/ee/hooks/use-feature";
 import { Feature } from "@/ee/features";
 import { useUpgradeLabel } from "@/ee/hooks/use-upgrade-label";
+import { SidebarLevelHeading } from "./sidebar-level-heading";
 import { ProjectNavigation } from "@/features/project/components/project-navigation";
 
 export default function GlobalSidebar() {
@@ -102,11 +102,12 @@ export default function GlobalSidebar() {
       <ScrollArea w="100%" style={{ flex: 1 }}>
         {projectId ? (
           <div className={classes.section}>
-            <Link to={home} className={classes.link} onClick={handleNavClick}>
-              <IconArrowLeft size={18} />
-              {t("Back to Home")}
-            </Link>
-            <ProjectNavigation />
+            <SidebarLevelHeading
+              to={home}
+              backLabel={t("Back to Home")}
+              icon={project?.icon || <IconFolder size={18} aria-hidden />}
+              title={project?.name ?? t("Project")}
+            />
           </div>
         ) : (
           <div className={classes.section}>
@@ -183,6 +184,7 @@ export default function GlobalSidebar() {
                     {t("No spaces yet")}
                   </Text>
                 )}
+                <ProjectNavigation />
               </>
             ) : (
               <Text size="xs" c="dimmed">
@@ -215,26 +217,28 @@ export default function GlobalSidebar() {
         </section>
       </ScrollArea>
 
-      <div className={classes.bottomSection}>
-        <WorkspaceInviteModal
-          renderTrigger={(open) => (
-            <UnstyledButton className={classes.link} onClick={open}>
-              <IconUserPlus className={classes.linkIcon} stroke={2} />
-              <span>{t("Invite People")}</span>
-            </UnstyledButton>
-          )}
-        />
-        <Link
-          className={classes.link}
-          data-active={active.startsWith("/settings") || undefined}
-          aria-current={active.startsWith("/settings") ? "page" : undefined}
-          to="/settings/account/profile"
-          onClick={handleNavClick}
-        >
-          <IconSettings className={classes.linkIcon} stroke={2} />
-          <span>{t("Settings")}</span>
-        </Link>
-      </div>
+      {!projectId && (
+        <div className={classes.bottomSection}>
+          <WorkspaceInviteModal
+            renderTrigger={(open) => (
+              <UnstyledButton className={classes.link} onClick={open}>
+                <IconUserPlus className={classes.linkIcon} stroke={2} />
+                <span>{t("Invite People")}</span>
+              </UnstyledButton>
+            )}
+          />
+          <Link
+            className={classes.link}
+            data-active={active.startsWith("/settings") || undefined}
+            aria-current={active.startsWith("/settings") ? "page" : undefined}
+            to="/settings/account/profile"
+            onClick={handleNavClick}
+          >
+            <IconSettings className={classes.linkIcon} stroke={2} />
+            <span>{t("Settings")}</span>
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

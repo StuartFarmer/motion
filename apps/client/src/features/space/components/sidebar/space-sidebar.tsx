@@ -1,15 +1,12 @@
 import {
   ActionIcon,
   Badge,
-  Group,
-  Text,
   Menu,
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
 import {
   IconArrowDown,
-  IconArrowLeft,
   IconDots,
   IconHome,
   IconSearch,
@@ -42,6 +39,8 @@ import {
 import PageImportModal from "@/features/page/components/page-import-modal.tsx";
 import { useTranslation } from "react-i18next";
 import { SidebarCreateButton } from "./sidebar-create-button";
+import { SidebarLevelHeading } from "@/components/layouts/global/sidebar-level-heading";
+import { SpaceAvatar } from "../space-avatar";
 import { ProjectNavigation } from "@/features/project/components/project-navigation";
 import { mobileSidebarAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom.ts";
 import { useToggleSidebar } from "@/components/layouts/global/hooks/hooks/use-toggle-sidebar.ts";
@@ -97,39 +96,23 @@ export function SpaceSidebar() {
             marginBottom: 3,
           }}
         >
-          <Link
-            className={classes.menu}
+          <SidebarLevelHeading
             to={space.projectId ? getProjectUrl(space.projectId) : lastHome}
-            onClick={() => {
-              if (mobileSidebarOpened) toggleMobileSidebar();
-            }}
+            backLabel={
+              space.projectId ? t("Back to project") : t("Back to Home")
+            }
+            icon={<SpaceAvatar {...space} />}
+            title={space.name}
           >
-            <span className={classes.menuItemInner}>
-              <IconArrowLeft className={classes.menuItemIcon} size={18} />
-              {space.projectId ? t("Back to project") : t("Back to Home")}
-            </span>
-          </Link>
-          {space.projectId && !space.archivedAt ? (
-            <ProjectNavigation
-              scope="space"
-              currentSpace={space}
-              onSpaceSettings={openSettings}
-            />
-          ) : (
-            <Group gap="xs" px="xs" wrap="nowrap">
-              <Text fw={600} size="sm" truncate>
-                {space.name}
-              </Text>
-              {space.archivedAt && (
-                <Badge size="xs" color="gray">
-                  {t("Archived")}
-                </Badge>
-              )}
-              {isBetaPublicSpaces() && space.isPublished && (
-                <IconWorld size={14} aria-label={t("This space is public")} />
-              )}
-            </Group>
-          )}
+            {space.archivedAt && (
+              <Badge size="xs" color="gray">
+                {t("Archived")}
+              </Badge>
+            )}
+            {isBetaPublicSpaces() && space.isPublished && (
+              <IconWorld size={14} aria-label={t("This space is public")} />
+            )}
+          </SidebarLevelHeading>
         </div>
 
         <div className={classes.section}>
@@ -168,7 +151,12 @@ export function SpaceSidebar() {
               </div>
             </UnstyledButton>
 
-            {(!space.projectId || !!space.archivedAt) && (
+            {space.projectId && !space.archivedAt ? (
+              <ProjectNavigation
+                currentSpace={space}
+                onSpaceSettings={openSettings}
+              />
+            ) : (
               <UnstyledButton className={classes.menu} onClick={openSettings}>
                 <div className={classes.menuItemInner}>
                   <IconSettings
