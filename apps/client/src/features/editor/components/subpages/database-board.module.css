@@ -1,0 +1,112 @@
+div.canvas {
+  grid-auto-columns: min(17rem, 90%);
+  align-items: stretch;
+  gap: 12px;
+}
+
+div.canvas > section {
+  min-width: 0;
+  min-height: 9rem;
+  align-content: start;
+  gap: 8px;
+  padding: 10px;
+  border-color: var(--mantine-color-default-border);
+}
+
+.canvas .laneLabel {
+  display: block;
+  padding: 2px 9px;
+  border-radius: 99px;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.count {
+  color: var(--mantine-color-dimmed);
+  font-variant-numeric: tabular-nums;
+}
+
+.summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 2px 6px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.summary strong {
+  color: var(--mantine-color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.canvas .coloredCard {
+  border-inline-start: 3px solid
+    light-dark(var(--tag-dark, #52514e), var(--tag-light, #e7e6e4));
+}
+
+.coloredCard > .cardBody {
+  /* Default-colored property tags use their own palette inside an accented card. */
+  --tag-dark: initial;
+  --tag-light: initial;
+}
+
+.cover {
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
+
+.cover:not([hidden]) {
+  display: block;
+}
+
+.cardBody {
+  position: relative;
+  padding: 10px 12px;
+  line-height: 1.4;
+}
+
+.canvas .cardTitle a {
+  border: 0;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+}
+
+.fields {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.fields:empty {
+  display: none;
+}
+
+.fields dt {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.fields dt svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.fields dd {
+  min-width: 0;
+  margin: 2px 0 0;
+  font-size: var(--mantine-font-size-sm);
+}

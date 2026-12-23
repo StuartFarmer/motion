@@ -1,4 +1,5 @@
 import { PageService } from './page.service';
+import { DummyDriver, Kysely, PostgresDialect, sql } from 'kysely';
 
 const WORKSPACE_ID = '019a1f00-0000-7000-8000-000000000001';
 const SPACE_ID = '019a1f00-0000-7000-8000-000000000002';
@@ -66,7 +67,12 @@ function makeService(pageContent: any = content, extraRows: any[] = []) {
   } as any;
 
   const inserted: any[] = [];
+  class FixtureDialect extends PostgresDialect {
+    createDriver() { return new DummyDriver(); }
+  }
+  const queries = new Kysely({ dialect: new FixtureDialect({ pool: null }) });
   const trx = {
+    getExecutor: () => queries.getExecutor(),
     insertInto: () => ({
       values: (values: any) => ({
         execute: async () => {
@@ -98,6 +104,7 @@ function makeService(pageContent: any = content, extraRows: any[] = []) {
     findById: jest.fn(async () => page),
   };
   const pagePermissionRepo = {
+    canUserAccessPageExpression: () => sql`true`,
     copyRestrictions: jest.fn(async () => 0),
   };
   const labelRepo = { copyLabelsToPages: jest.fn(async () => undefined) };

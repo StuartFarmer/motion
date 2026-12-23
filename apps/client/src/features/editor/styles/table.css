@@ -293,3 +293,7 @@
     display: none;
   }
 }
+
+.ProseMirror .inline-property-cell > :not(.inline-property-control) {
+  display: none;
+}

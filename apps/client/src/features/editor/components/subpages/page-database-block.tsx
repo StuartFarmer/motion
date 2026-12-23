@@ -9,17 +9,29 @@ import {
   TextInput,
 } from "@mantine/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { notifications } from "@mantine/notifications";
 import {
   NodeViewWrapper,
   useEditorState,
   type NodeViewProps,
 } from "@tiptap/react";
 import { useAtomValue } from "jotai";
-import { useContext, useId, useRef, useState } from "react";
+import { useContext, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { pageEditorBindingAtom } from "@/features/editor/atoms/editor-atoms";
 import { buildPageUrl } from "@/features/page/page.utils";
+import {
+  currentDatabaseView,
+  databaseViewSearch,
+  tableEmbedLink,
+} from "@/features/page/table-view-links";
+import { DatabaseViewTabs } from "./database-view-navigation";
+import {
+  DatabaseViewTools,
+  ViewSearch,
+  useDatabaseView,
+} from "./database-view-tools";
 import {
   useCreatePageMutation,
   useUpdatePageMutation,
@@ -41,16 +53,25 @@ import {
   IconTable,
   IconAdjustmentsHorizontal,
   IconPencil,
+  IconCopy,
 } from "@tabler/icons-react";
 
 import {
+  copyToClipboard,
   legacyStatusPropertyId,
+  isModelProperty,
   pageTitleProperty,
   pageField,
+  readNamedDatabaseViews,
+  type DatabaseViewSettings,
+  type NamedDatabaseView,
+  type SubpagesAttributes,
   type RecordProperty,
   type PropertyValue,
 } from "@docmost/editor-ext";
-import { DatabaseBoard } from "./database-board";
+import { DatabaseBoard, RecordCover } from "./database-board";
+import { BoardSummaryControl } from "./board-summary";
+import choiceStyles from "./property-choice.module.css";
 import { movedValue, type LaneValue } from "./board-groups";
 import { NewRecordForm } from "./new-record-form";
 
@@ -78,8 +99,11 @@ export default function PageDatabaseBlock({
           spaceId={host.spaceId}
           defaultLayout={layout}
           editable={editable}
+          fullPage={host.tableWorkspace && node.attrs.fullPage === true}
           blockId={node.attrs.databaseId ?? host.pageId}
           groupBy={node.attrs.groupBy}
+          savedViews={node.attrs.savedViews}
+          viewSettings={node.attrs.viewSettings}
           onSettingsChange={updateAttributes}
         />
       )}
@@ -92,23 +116,74 @@ export function PageDatabase({
   spaceId,
   defaultLayout,
   editable,
+  fullPage = false,
+  linkedView,
   blockId = pageId,
-  groupBy,
+  groupBy: defaultGroup,
+  savedViews,
+  viewSettings: defaultSettings,
   onSettingsChange,
 }: {
   pageId: string;
   spaceId: string;
   defaultLayout: Layout;
   groupBy?: string;
+  savedViews?: NamedDatabaseView[] | null;
+  viewSettings?: DatabaseViewSettings | null;
   blockId?: string;
-  onSettingsChange: (changes: { groupBy?: string; layout?: Layout }) => void;
+  onSettingsChange?: (changes: Partial<SubpagesAttributes>) => void;
   editable: boolean;
+  fullPage?: boolean;
+  linkedView?: { id: string; label: string; href: string; spaceSlug: string };
 }) {
   const { t } = useTranslation();
   const { spaceSlug } = useParams();
   const client = useQueryClient();
-  const [preview, setPreview] = useState<Layout | null>(null);
-  const layout = preview ?? defaultLayout;
+  const views = useMemo(() => readNamedDatabaseViews(savedViews), [savedViews]);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const viewId =
+    linkedView?.id ??
+    currentDatabaseView(location.search, blockId, defaultLayout, views);
+  const activeView = views.find((view) => view.id === viewId);
+  const layout: Layout = linkedView
+    ? defaultLayout
+    : (activeView?.layout ?? (viewId === "board" ? "board" : "table"));
+  const [readerGroups, setReaderGroups] = useState<Record<string, string>>({});
+  const savedGroupBy = activeView ? activeView.groupBy : defaultGroup;
+  const groupBy = (!editable && readerGroups[viewId]) || savedGroupBy;
+  const viewSettings = activeView ? activeView.viewSettings : defaultSettings;
+  function selectView(id: string) {
+    navigate(
+      {
+        pathname: location.pathname,
+        search: databaseViewSearch(location.search, blockId, id),
+        hash: location.hash,
+      },
+      { preventScrollReset: true },
+    );
+  }
+  function changeView(
+    changes: Pick<SubpagesAttributes, "layout" | "groupBy" | "viewSettings">,
+  ) {
+    if (!editable) return;
+    if (activeView) {
+      onSettingsChange?.({
+        savedViews: views.map((view) =>
+          view.id === viewId
+            ? {
+                ...view,
+                ...changes,
+                viewSettings: changes.viewSettings ?? view.viewSettings,
+              }
+            : view,
+        ),
+      });
+    } else {
+      onSettingsChange?.(changes);
+      if (changes.layout) selectView(changes.layout);
+    }
+  }
   const formId = useId();
   const failedDrafts = useRef<
     { view: string; lane: LaneValue; title: string }[]
@@ -126,11 +201,13 @@ export function PageDatabase({
   const query = useQuery({
     queryKey,
     queryFn: async () => {
-      const [result, { titleProperty, properties, cells, people = {} }] =
-        await Promise.all([
-          getAllSidebarPages({ pageId, blockId }),
-          getDatabaseProperties(pageId, blockId),
-        ]);
+      const [
+        result,
+        { titleProperty, properties, cells, linkedRecords, people = {} },
+      ] = await Promise.all([
+        getAllSidebarPages({ pageId, blockId }),
+        getDatabaseProperties(pageId, blockId),
+      ]);
       const records = result.pages.flatMap((page) => page.items);
       const names = { ...people };
       for (const record of records) {
@@ -140,6 +217,7 @@ export function PageDatabase({
       return {
         records,
         people: names,
+        linkedRecords,
         properties,
         titleProperty,
         values: Object.fromEntries(
@@ -158,10 +236,11 @@ export function PageDatabase({
   const properties = query.data?.properties ?? [];
   const primary = query.data?.titleProperty ?? pageTitleProperty(blockId);
   const columns = [primary, ...properties];
+  const groupable = properties.filter((p) => !isModelProperty(p.kind));
   const group =
     groupBy === "title"
       ? primary
-      : properties.find((p) => p.id === (groupBy ?? legacyStatusPropertyId));
+      : groupable.find((p) => p.id === (groupBy ?? legacyStatusPropertyId));
   const groupIsComputed = group && !!pageField(group.kind);
   function cellValue(record: IPage, property: RecordProperty): PropertyValue {
     const source = pageField(property.kind);
@@ -171,18 +250,40 @@ export function PageDatabase({
     }
     return query.data?.values[record.id + "/" + property.id] ?? null;
   }
+  const view = useDatabaseView({
+    layout,
+    viewId,
+    records,
+    columns,
+    cellValue,
+    people: query.data?.people,
+    linkedRecords: query.data?.linkedRecords,
+    viewSettings,
+    onSettingsChange: changeView,
+    editable,
+  });
+  const visibleProperties = view.columns.filter(
+    (property) => property.id !== blockId,
+  );
 
   async function renameRecord(record: IPage, title: string) {
     await rename.mutateAsync({ pageId: record.id, title });
     await refresh();
   }
 
-  function recordLink(record: IPage) {
+  function recordLink(record: IPage, showCover = false) {
     return (
       <Link
         draggable={false}
-        to={buildPageUrl(spaceSlug, record.slugId, record.title)}
+        to={buildPageUrl(
+          linkedView?.spaceSlug ?? spaceSlug,
+          record.slugId,
+          record.title,
+        )}
       >
+        {showCover && (
+          <RecordCover record={record} className={styles.rowCover} />
+        )}
         {record.title || t("Untitled")}
       </Link>
     );
@@ -190,8 +291,8 @@ export function PageDatabase({
 
   const viewKey =
     layout === "board" && group
-      ? JSON.stringify([layout, group.id, group.revision])
-      : layout;
+      ? JSON.stringify([viewId, layout, group.id, group.revision])
+      : viewId;
   const activeDraft = editable && draft?.view === viewKey ? draft : null;
   function openDraft(lane: LaneValue, trigger: HTMLButtonElement) {
     if (activeDraft && activeDraft.lane === lane) {
@@ -260,29 +361,64 @@ export function PageDatabase({
   }
 
   return (
-    <Stack gap="sm" my="md" data-database-controls>
+    <Stack
+      gap={0}
+      my={fullPage ? 0 : "md"}
+      className={styles.workbench}
+      data-database-controls
+      data-full-page={fullPage || undefined}
+    >
       <div className={styles.toolbar}>
-        <Group gap={3} aria-label={t("Database view")} role="group">
-          {(["table", "board"] as const).map((view) => (
+        {linkedView ? (
+          <Link to={linkedView.href}>{linkedView.label}</Link>
+        ) : (
+          <DatabaseViewTabs
+            compact={fullPage}
+            views={views}
+            current={viewId}
+            layout={layout}
+            groupBy={groupBy}
+            viewSettings={viewSettings}
+            onSelect={selectView}
+            onChange={
+              editable && query.isSuccess
+                ? (savedViews) => onSettingsChange?.({ savedViews })
+                : undefined
+            }
+          />
+        )}
+        {(fullPage || linkedView) && query.isSuccess && (
+          <ViewSearch
+            search={view.tools.search}
+            setSearch={view.tools.setSearch}
+          />
+        )}
+        <Group gap="xs">
+          {!linkedView && query.isSuccess && (
             <button
               type="button"
-              key={view}
-              className={styles.viewTab}
-              aria-pressed={layout === view}
-              onClick={() => {
-                setPreview(view);
+              className={styles.tabAction}
+              title={t("Copy view to embed")}
+              aria-label={t("Copy view to embed")}
+              onClick={async () => {
+                const copied = await copyToClipboard(
+                  tableEmbedLink(location.pathname, blockId, viewId),
+                );
+                if (copied) {
+                  notifications.show({
+                    message: t("Paste the copied view into a page."),
+                  });
+                } else {
+                  notifications.show({
+                    color: "red",
+                    message: t("Could not copy the table view."),
+                  });
+                }
               }}
             >
-              {view === "table" ? (
-                <IconTable size={15} />
-              ) : (
-                <IconLayoutKanban size={15} />
-              )}
-              {view === "table" ? t("Table") : t("Board")}
+              <IconCopy size={16} aria-hidden />
             </button>
-          ))}
-        </Group>
-        <Group gap="xs">
+          )}
           {editable && query.isSuccess && (
             <Popover
               position="bottom-end"
@@ -313,8 +449,7 @@ export function PageDatabase({
                         key={view}
                         aria-pressed={layout === view}
                         onClick={() => {
-                          onSettingsChange({ layout: view });
-                          setPreview(null);
+                          changeView({ layout: view });
                         }}
                       >
                         {view === "table" ? (
@@ -332,10 +467,13 @@ export function PageDatabase({
                       value={group?.id ?? "none"}
                       data={[
                         { value: "none", label: t("None") },
-                        ...columns.map((p) => ({ value: p.id, label: p.name })),
+                        ...[primary, ...groupable].map((p) => ({
+                          value: p.id,
+                          label: p.name,
+                        })),
                       ]}
                       onChange={(event) =>
-                        onSettingsChange({
+                        changeView({
                           groupBy:
                             event.currentTarget.value === blockId
                               ? "title"
@@ -366,18 +504,71 @@ export function PageDatabase({
             )}
         </Group>
       </div>
+      {query.isSuccess && !linkedView && (
+        <div className={styles.dataTools}>
+          {layout === "board" && (
+            <label className={styles.stackControl}>
+              <IconLayoutKanban size={15} aria-hidden />
+              {t("Stacked by")}
+              <select
+                aria-label={t("Stacked by")}
+                value={group?.id ?? "none"}
+                onChange={(event) => {
+                  const next =
+                    event.currentTarget.value === blockId
+                      ? "title"
+                      : event.currentTarget.value;
+                  if (editable) changeView({ groupBy: next });
+                  else
+                    setReaderGroups((current) => ({
+                      ...current,
+                      [viewId]: next,
+                    }));
+                }}
+              >
+                <option value="none">{t("None")}</option>
+                {[primary, ...groupable].map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {layout === "board" && (
+            <BoardSummaryControl
+              properties={visibleProperties}
+              summary={view.tools.options.summary}
+              onSummaryChange={(summary) => view.tools.change({ summary })}
+            />
+          )}
+          <DatabaseViewTools
+            key={viewId}
+            {...view.tools}
+            showSearch={!fullPage}
+          />
+        </div>
+      )}
       {query.isPending ? (
         <Text>{t("Loading…")}</Text>
       ) : layout === "table" ? (
         <>
-          <div style={{ overflowX: "auto" }}>
+          <div className={styles.gridScroll}>
             <Table className={styles.grid} aria-label={t("Records")}>
               <Table.Thead>
                 <Table.Tr>
-                  {columns.map((property) => (
-                    <Table.Th key={property.id}>
+                  <Table.Th
+                    data-row-number
+                    scope="col"
+                    aria-label={t("Row number")}
+                  >
+                    #
+                  </Table.Th>
+                  {view.columns.map((property) => (
+                    <Table.Th scope="col" key={property.id}>
                       {editable ? (
                         <PropertyHeader
+                          properties={properties}
                           property={property}
                           pageId={pageId}
                           blockId={blockId}
@@ -394,6 +585,7 @@ export function PageDatabase({
                   {editable && (
                     <Table.Th data-add-column>
                       <PropertyHeader
+                        properties={properties}
                         showAddLabel={!properties.length}
                         pageId={pageId}
                         blockId={blockId}
@@ -403,95 +595,160 @@ export function PageDatabase({
                   )}
                 </Table.Tr>
               </Table.Thead>
-              <Table.Tbody>
-                {records.map((record) => (
-                  <Table.Tr key={record.id}>
-                    <Table.Td>
-                      {editingTitle === record.id &&
-                      editable &&
-                      record.canEdit ? (
-                        <form
-                          onSubmit={async (event) => {
-                            event.preventDefault();
-                            try {
-                              await renameRecord(record, draftTitle.trim());
-                              setEditingTitle(null);
-                            } catch {
-                              /* Keep the draft while the error is visible. */
-                            }
-                          }}
-                        >
-                          <Group gap={4} wrap="nowrap">
-                            <TextInput
-                              size="xs"
-                              autoFocus
-                              aria-label={primary.name}
-                              value={draftTitle}
-                              onChange={(event) =>
-                                setDraftTitle(event.currentTarget.value)
+              {view.groups.map((section) => (
+                <Table.Tbody key={section.key}>
+                  {section.label !== null && (
+                    <Table.Tr>
+                      <Table.Th
+                        scope="rowgroup"
+                        colSpan={view.columns.length + (editable ? 2 : 1)}
+                        className={styles.groupLabel}
+                      >
+                        {section.label}
+                        <span>{section.records.length}</span>
+                      </Table.Th>
+                    </Table.Tr>
+                  )}
+                  {section.records.map((record, index) => (
+                    <Table.Tr
+                      key={record.id}
+                      className={choiceStyles.palette}
+                      data-color={view.colorFor(record)}
+                    >
+                      <Table.Td data-row-number>{index + 1}</Table.Td>
+                      <Table.Td data-record-title>
+                        {editingTitle === record.id &&
+                        editable &&
+                        record.canEdit ? (
+                          <form
+                            onSubmit={async (event) => {
+                              event.preventDefault();
+                              try {
+                                await renameRecord(record, draftTitle.trim());
+                                setEditingTitle(null);
+                              } catch {
+                                /* Keep the draft while the error is visible. */
                               }
-                              onKeyDown={(event) => {
-                                if (event.key === "Escape")
-                                  setEditingTitle(null);
-                              }}
-                            />
-                            <Button
-                              size="compact-xs"
-                              type="submit"
-                              disabled={rename.isPending}
-                            >
-                              {t("Save")}
-                            </Button>
-                          </Group>
-                          {rename.isError && (
-                            <Text size="xs" c="red" role="alert">
-                              {t("Could not rename page")}
-                            </Text>
-                          )}
-                        </form>
-                      ) : (
-                        <div className={styles.recordName}>
-                          {recordLink(record)}
-                          {editable && record.canEdit && (
-                            <button
-                              type="button"
-                              aria-label={t("Rename page {{title}}", {
-                                title: record.title,
-                              })}
-                              onClick={() => {
-                                rename.reset();
-                                setDraftTitle(record.title ?? "");
-                                setEditingTitle(record.id);
-                              }}
-                            >
-                              <IconPencil size={14} />
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </Table.Td>
-                    {properties.map((property) => (
-                      <Table.Td key={property.id + "/" + property.revision}>
-                        <PropertyCell
-                          pageId={pageId}
-                          blockId={blockId}
-                          recordId={record.id}
-                          title={record.title}
-                          property={property}
-                          value={cellValue(record, property)}
-                          people={query.data?.people}
-                          editable={editable && record.canEdit}
-                          refresh={refresh}
-                        />
+                            }}
+                          >
+                            <Group gap={4} wrap="nowrap">
+                              <TextInput
+                                size="xs"
+                                autoFocus
+                                aria-label={primary.name}
+                                value={draftTitle}
+                                onChange={(event) =>
+                                  setDraftTitle(event.currentTarget.value)
+                                }
+                                onKeyDown={(event) => {
+                                  if (event.key === "Escape")
+                                    setEditingTitle(null);
+                                }}
+                              />
+                              <Button
+                                size="compact-xs"
+                                type="submit"
+                                disabled={rename.isPending}
+                              >
+                                {t("Save")}
+                              </Button>
+                            </Group>
+                            {rename.isError && (
+                              <Text size="xs" c="red" role="alert">
+                                {t("Could not rename page")}
+                              </Text>
+                            )}
+                          </form>
+                        ) : (
+                          <div className={styles.recordName}>
+                            {recordLink(record, true)}
+                            {editable && record.canEdit && (
+                              <button
+                                type="button"
+                                aria-label={t("Rename page {{title}}", {
+                                  title: record.title,
+                                })}
+                                onClick={() => {
+                                  rename.reset();
+                                  setDraftTitle(record.title ?? "");
+                                  setEditingTitle(record.id);
+                                }}
+                              >
+                                <IconPencil size={14} />
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </Table.Td>
-                    ))}
-                    {editable && <Table.Td />}
+                      {visibleProperties.map((property) => (
+                        <Table.Td
+                          data-kind={property.kind}
+                          key={property.id + "/" + property.revision}
+                        >
+                          <PropertyCell
+                            pageId={pageId}
+                            blockId={blockId}
+                            title={record.title}
+                            property={property}
+                            value={cellValue(record, property)}
+                            people={query.data?.people}
+                            linkedRecords={query.data?.linkedRecords}
+                            editable={editable && record.canEdit}
+                            onCommit={async (next, previous) => {
+                              await setDatabaseCell(
+                                pageId,
+                                blockId,
+                                record.id,
+                                property,
+                                next,
+                                previous,
+                              );
+                              await refresh();
+                            }}
+                          />
+                        </Table.Td>
+                      ))}
+                      {editable && <Table.Td />}
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              ))}
+              <Table.Tbody>
+                {records.length > 0 && !view.records.length && (
+                  <Table.Tr>
+                    <Table.Td
+                      colSpan={view.columns.length + (editable ? 2 : 1)}
+                      className={styles.emptyGrid}
+                    >
+                      {t("No matching records")}
+                    </Table.Td>
                   </Table.Tr>
-                ))}
+                )}
                 {draftForm && (
                   <Table.Tr>
+                    <Table.Td data-row-number />
                     <Table.Td>{draftForm}</Table.Td>
-                    <Table.Td colSpan={properties.length + 1} />
+                    <Table.Td colSpan={visibleProperties.length + 1} />
+                  </Table.Tr>
+                )}
+                {editable && (
+                  <Table.Tr>
+                    <Table.Td
+                      colSpan={view.columns.length + 2}
+                      className={styles.addRecordRow}
+                    >
+                      <button
+                        type="button"
+                        onClick={(event) =>
+                          openDraft(null, event.currentTarget)
+                        }
+                        aria-expanded={!!activeDraft}
+                        aria-controls={activeDraft ? formId : undefined}
+                      >
+                        <IconPlus size={15} aria-hidden />
+                        {t("New record")}
+                      </button>
+                    </Table.Td>
                   </Table.Tr>
                 )}
               </Table.Tbody>
@@ -501,7 +758,9 @@ export function PageDatabase({
       ) : (
         <DatabaseBoard
           key={group ? group.id + "/" + group.revision : "none"}
-          records={records}
+          records={view.records}
+          colorFor={view.colorFor}
+          summary={view.tools.options.summary}
           group={group}
           editable={editable}
           valueOf={(record) =>
@@ -529,8 +788,9 @@ export function PageDatabase({
           }}
           refresh={refresh}
           recordLink={recordLink}
-          properties={properties}
+          properties={visibleProperties}
           people={query.data?.people}
+          linkedRecords={query.data?.linkedRecords}
           cellValue={cellValue}
           openDraft={
             editable && group?.id !== blockId && !groupIsComputed
@@ -541,6 +801,16 @@ export function PageDatabase({
           formId={formId}
           draftForm={draftForm}
         />
+      )}
+      {fullPage && query.isSuccess && (
+        <div className={styles.recordCount}>
+          {t(
+            view.records.length === 1
+              ? "{{count}} record"
+              : "{{count}} records",
+            { count: view.records.length },
+          )}
+        </div>
       )}
     </Stack>
   );

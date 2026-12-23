@@ -10,6 +10,7 @@ import { usePageEditMode } from "@/ee/page-verification/hooks/use-page-edit-mode
 import classes from "@/features/editor/styles/editor.module.css";
 import coverClasses from "@/features/page-cover/components/page-cover.module.css";
 import { resolveCover } from "@/features/page-cover/page-cover.utils";
+import { getFullPageTable } from "@/features/page/full-page-table";
 import { getPageTitle } from "@/features/page/page.utils";
 import { usePageQuery } from "@/features/page/queries/page-query";
 import { treeDataAtom } from "@/features/page/tree/atoms/tree-data-atom";
@@ -100,7 +101,8 @@ export function usePageLayout(page?: IPage) {
       }
     );
   }, [page, tree, pageId]);
-  const fullWidth = user?.settings?.preferences?.fullPageWidth;
+  const isTablePage = Boolean(getFullPageTable(page?.content));
+  const fullWidth = isTablePage || user?.settings?.preferences?.fullPageWidth;
   const toolbarEnabled = user?.settings?.preferences?.editorToolbar;
   // Same key as the page's entry check, so loading asks once.
   const { editMode } = usePageEditMode(toolbarEnabled ? (page?.id ?? pageId) : undefined);
@@ -111,13 +113,14 @@ export function usePageLayout(page?: IPage) {
     toolbarEnabled &&
     editMode === PageEditMode.Edit &&
     !preview?.isBase &&
+    !isTablePage &&
     (preview?.editable ?? previousToolbar.current),
   );
   useLayoutEffect(() => {
     previousToolbar.current = showToolbar;
   }, [showToolbar]);
   const hasCover = !preview?.isBase && Boolean(resolveCover(preview?.coverPhoto));
-  return { preview, fullWidth, showToolbar, hasCover };
+  return { preview, fullWidth, showToolbar, hasCover, isTablePage };
 }
 
 export function PageLoading({ page }: { page?: IPage }) {
@@ -139,6 +142,7 @@ export function PageLoadingContent({
   fullWidth,
   showToolbar,
   hasCover,
+  isTablePage,
 }: ReturnType<typeof usePageLayout>) {
   const { t } = useTranslation();
 
@@ -168,13 +172,13 @@ export function PageLoadingContent({
       <Container
         fluid={fullWidth}
         size={900}
-        className={classes.editor}
+        className={clsx(classes.editor, isTablePage && classes.tablePage)}
         aria-busy="true"
       >
         {showToolbar && !hasCover && (
           <div className={classes.toolbarSpacer} aria-hidden />
         )}
-        {preview?.editable && !preview.isBase && !hasCover && (
+        {preview?.editable && !preview.isBase && !isTablePage && !hasCover && (
           <div className={classes.coverRow} aria-hidden />
         )}
         <div className={classes.loadingContent}>
@@ -188,7 +192,7 @@ export function PageLoadingContent({
             </div>
           )}
         </div>
-        {!preview?.isBase && <div className={classes.byline} aria-hidden />}
+        {!preview?.isBase && !isTablePage && <div className={classes.byline} aria-hidden />}
         <div
           role="status"
           aria-label={t("Loading…")}

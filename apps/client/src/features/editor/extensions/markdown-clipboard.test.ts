@@ -1,4 +1,4 @@
-import { Callout } from "@docmost/editor-ext";
+import { Callout, MathInline } from "@docmost/editor-ext";
 import { Editor, type JSONContent } from "@tiptap/core";
 import {
   Table,
@@ -20,6 +20,7 @@ function createEditor(content: JSONContent[], cursor: number) {
       TableRow,
       TableHeader,
       TableCell,
+      MathInline.extend({ addNodeView: null }),
       Callout.extend({ addNodeView: null }),
       MarkdownClipboard.configure({ transformPastedText: true }),
     ],
@@ -29,10 +30,13 @@ function createEditor(content: JSONContent[], cursor: number) {
 }
 
 // Copies from text fields and terminals carry text/plain only.
-function pastePlainText(text: string) {
+function pastePlainText(text: string, html = "") {
   const event = new Event("paste", { bubbles: true, cancelable: true });
   Object.defineProperty(event, "clipboardData", {
-    value: { getData: (type: string) => (type === "text/plain" ? text : "") },
+    value: {
+      getData: (type: string) =>
+        type === "text/plain" ? text : type === "text/html" ? html : "",
+    },
   });
   editor.view.dom.dispatchEvent(event);
 }
@@ -148,5 +152,40 @@ describe("pasting plain text", () => {
       ["callout", "a"],
       ["paragraph", "cd"],
     ]);
+  });
+});
+
+describe("equations in pasted tables", () => {
+  const values = () => {
+    const equations: string[] = [];
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === "mathInline") equations.push(node.attrs.text);
+    });
+    return equations;
+  };
+
+  it("preserves TeX in Markdown cells and leaves code literal", () => {
+    createEditor([{ type: "paragraph" }], 1);
+    pastePlainText(
+      String.raw`| Symbol | Code |
+| --- | --- |
+| \(A \cup B\), \(A < B\) | ` +
+        "`" +
+        String.raw`\(literal\)` +
+        "` |",
+    );
+    expect(values()).toEqual([String.raw`A \cup B`, "A < B"]);
+    expect(editor.state.doc.textContent).toContain(String.raw`\(literal\)`);
+  });
+
+  it("turns HTML cell expressions into page math nodes, including multiple per cell", () => {
+    createEditor([{ type: "paragraph" }], 1);
+    pastePlainText(
+      "",
+      String.raw`<table><tr><td>\(A \cap B\), \(c\)</td><td><code>\(raw\)</code></td></tr></table><p>\(outside\)</p>`,
+    );
+    expect(values()).toEqual([String.raw`A \cap B`, "c"]);
+    expect(editor.getHTML()).toContain(String.raw`<code>\(raw\)</code>`);
+    expect(editor.getText()).toContain(String.raw`\(outside\)`);
   });
 });

@@ -10,18 +10,30 @@ import {
   hasOptions,
   optionLabel,
   pageField,
+  type ChoiceColor,
   type PropertyValue,
   type RecordProperty,
 } from "@docmost/editor-ext";
 import type { IPage } from "@/features/page/types/page.types";
+import {
+  getCoverPosition,
+  resolveCover,
+} from "@/features/page-cover/page-cover.utils";
 import {
   boardLanes,
   groupValues,
   movedValue,
   type LaneValue,
 } from "./board-groups";
-import { PropertyContent } from "./database-properties";
+import type { LinkedRecords } from "./property-model";
+import { PropertyContent, PropertyIcon } from "./database-properties";
+import {
+  isNumericProperty,
+  LaneSummary,
+  type BoardSummary,
+} from "./board-summary";
 import styles from "./database.module.css";
+import board from "./database-board.module.css";
 import choiceStyles from "./property-choice.module.css";
 
 const dragType = "application/x-docmost-record";
@@ -40,13 +52,51 @@ type BoardProps = {
   refresh: () => Promise<unknown>;
   recordLink: (record: IPage) => ReactNode;
   properties: RecordProperty[];
+  summary?: BoardSummary;
+  colorFor?: (record: IPage) => ChoiceColor | undefined;
   cellValue: (record: IPage, property: RecordProperty) => PropertyValue;
   people?: Record<string, string>;
+  linkedRecords?: LinkedRecords;
   openDraft?: (lane: LaneValue, trigger: HTMLButtonElement) => void;
   draftLane?: LaneValue;
   formId: string;
   draftForm: ReactNode;
 };
+
+export function RecordCover({
+  record,
+  className = board.cover,
+}: {
+  record: IPage;
+  className?: string;
+}) {
+  const cover = resolveCover(record.coverPhoto);
+  if (!cover) return null;
+  if (cover.kind === "color")
+    return (
+      <span
+        aria-hidden="true"
+        className={className}
+        style={{ backgroundColor: cover.color }}
+      />
+    );
+  return (
+    <img
+      key={cover.src}
+      className={className}
+      src={cover.src}
+      style={{
+        objectPosition: `50% ${getCoverPosition(record.coverPosition)}%`,
+      }}
+      alt=""
+      draggable={false}
+      loading="lazy"
+      onError={(event) => {
+        event.currentTarget.hidden = true;
+      }}
+    />
+  );
+}
 
 export function DatabaseBoard({
   records,
@@ -57,8 +107,11 @@ export function DatabaseBoard({
   refresh,
   recordLink,
   properties,
+  summary,
+  colorFor,
   cellValue,
   people = {},
+  linkedRecords,
   openDraft,
   draftLane,
   formId,
@@ -83,6 +136,9 @@ export function DatabaseBoard({
       ? move.variables.next
       : valueOf(record);
   const lanes = boardLanes(group, records.map(valueFor));
+  const summaryField = properties.find((p) => p.id === summary?.field);
+  const cardValue = (record: IPage, p: RecordProperty) =>
+    p.id === group?.id ? valueFor(record) : cellValue(record, p);
   const buckets = new Map<LaneValue, IPage[]>();
   for (const record of records) {
     for (const lane of groupValues(valueFor(record))) {
@@ -135,7 +191,7 @@ export function DatabaseBoard({
           {t("Could not move card. Check the latest value and try again.")}
         </Text>
       )}
-      <div className={styles.board}>
+      <div className={`${styles.board} ${board.canvas}`}>
         {lanes.map((lane, index) => {
           const adding = lane === draftLane;
           const color =
@@ -161,9 +217,7 @@ export function DatabaseBoard({
             <section
               key={JSON.stringify(lane)}
               aria-label={label(lane)}
-              className={color ? choiceStyles.palette : undefined}
               data-color={color ?? (lane === null ? undefined : index % 5)}
-              data-choice={color ? true : undefined}
               data-over={over || undefined}
               onDragOver={(event) => {
                 if (!drag || !event.dataTransfer.types.includes(dragType))
@@ -201,8 +255,16 @@ export function DatabaseBoard({
               }}
             >
               <div className={styles.laneHeader}>
-                <span className={styles.statusTag}>{label(lane)}</span>
-                <span>{rows.length + (adding ? 1 : 0)}</span>
+                <span
+                  className={`${color ? choiceStyles.tag : styles.statusTag} ${board.laneLabel}`}
+                  data-color={color}
+                  title={label(lane)}
+                >
+                  {label(lane)}
+                </span>
+                <span className={board.count}>
+                  {rows.length + (adding ? 1 : 0)}
+                </span>
                 {openDraft && (
                   <button
                     type="button"
@@ -216,6 +278,13 @@ export function DatabaseBoard({
                   </button>
                 )}
               </div>
+              {summary && summaryField && isNumericProperty(summaryField) && (
+                <LaneSummary
+                  field={summaryField}
+                  operation={summary.operation}
+                  values={rows.map((record) => cardValue(record, summaryField))}
+                />
+              )}
               {cards.map((record) => {
                 if (over && record.id === drag.record.id)
                   return (
@@ -237,12 +306,17 @@ export function DatabaseBoard({
                   previous: valueFor(record),
                   source: lane,
                 };
+                const cardColor = colorFor?.(record);
                 return (
                   <Paper
                     key={record.id}
-                    className={styles.card}
+                    className={
+                      cardColor
+                        ? `${styles.card} ${choiceStyles.palette} ${board.coloredCard}`
+                        : styles.card
+                    }
+                    data-color={cardColor}
                     withBorder
-                    p="xs"
                     draggable={movable && !move.isPending}
                     data-dragging={
                       (drag?.record.id === record.id && drag.source === lane) ||
@@ -260,52 +334,66 @@ export function DatabaseBoard({
                     }}
                     onDragEnd={() => setDrag(null)}
                   >
-                    {recordLink(record)}
-                    {properties
-                      .filter((p) => p.id !== group?.id)
-                      .map((p) => {
-                        const value = cellValue(record, p);
-                        return (
-                          value !== null && (
-                            <Text key={p.id} size="xs" c="dimmed">
-                              {p.name} ·{" "}
-                              <PropertyContent
-                                property={p}
-                                value={value}
-                                people={people}
-                              />
-                            </Text>
-                          )
-                        );
-                      })}
-                    {movable && (
-                      <span className={styles.cardMove} title={t("Move card")}>
-                        <IconArrowsLeftRight size={14} aria-hidden="true" />
-                        <select
-                          aria-label={t("Move {{title}}", {
-                            title: record.title || t("Untitled"),
-                          })}
-                          value={index}
-                          disabled={move.isPending}
-                          onChange={(event) =>
-                            moveTo(
-                              card,
-                              lanes[Number(event.currentTarget.value)],
+                    <RecordCover record={record} />
+                    <div className={board.cardBody}>
+                      <div className={board.cardTitle}>
+                        {recordLink(record)}
+                      </div>
+                      <dl className={board.fields}>
+                        {properties.map((p) => {
+                          const value = cardValue(record, p);
+                          return (
+                            value !== null && (
+                              <div key={p.id}>
+                                <dt>
+                                  <PropertyIcon kind={p.kind} />
+                                  {p.name}
+                                </dt>
+                                <dd>
+                                  <PropertyContent
+                                    property={p}
+                                    value={value}
+                                    people={people}
+                                    linkedRecords={linkedRecords}
+                                  />
+                                </dd>
+                              </div>
                             )
-                          }
+                          );
+                        })}
+                      </dl>
+                      {movable && (
+                        <span
+                          className={styles.cardMove}
+                          title={t("Move card")}
                         >
-                          {lanes.map((to, i) => (
-                            <option
-                              key={i}
-                              value={i}
-                              disabled={i !== index && !canMove(card, to)}
-                            >
-                              {label(to)}
-                            </option>
-                          ))}
-                        </select>
-                      </span>
-                    )}
+                          <IconArrowsLeftRight size={14} aria-hidden="true" />
+                          <select
+                            aria-label={t("Move {{title}}", {
+                              title: record.title || t("Untitled"),
+                            })}
+                            value={index}
+                            disabled={move.isPending}
+                            onChange={(event) =>
+                              moveTo(
+                                card,
+                                lanes[Number(event.currentTarget.value)],
+                              )
+                            }
+                          >
+                            {lanes.map((to, i) => (
+                              <option
+                                key={i}
+                                value={i}
+                                disabled={i !== index && !canMove(card, to)}
+                              >
+                                {label(to)}
+                              </option>
+                            ))}
+                          </select>
+                        </span>
+                      )}
+                    </div>
                   </Paper>
                 );
               })}

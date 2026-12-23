@@ -1,3 +1,4 @@
+import { columnPropertyAttribute } from "./table-property";
 import { TableHeader as TiptapTableHeader } from "@tiptap/extension-table";
 
 export const TableHeader = TiptapTableHeader.extend({
@@ -8,6 +9,7 @@ export const TableHeader = TiptapTableHeader.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
+      columnProperty: columnPropertyAttribute,
       backgroundColor: {
         default: null,
         parseHTML: (element) =>
