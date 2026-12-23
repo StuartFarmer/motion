@@ -15,3 +15,4 @@ export type { MoveRowParams } from "./utils/move-row";
 export { convertTableNodeToArrayOfRows } from "./utils/convert-table-node-to-array-of-rows";
 export { convertArrayOfRowsToTableNode } from "./utils/convert-array-of-rows-to-table-node";
 export { transpose } from "./utils/transpose";
+export { readTableProperty } from "./table-property";

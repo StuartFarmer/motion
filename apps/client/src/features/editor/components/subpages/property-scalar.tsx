@@ -166,16 +166,28 @@ export function FormulaValue({
   const { t } = useTranslation();
   const formula = useMemo(() => {
     try {
-      return {
-        __html: katex.renderToString(value, { trust: false, maxSize: 20 }),
-      };
+      const render = (source: string, key: number) => (
+        <span
+          key={key}
+          dangerouslySetInnerHTML={{
+            __html: katex.renderToString(source, { trust: false, maxSize: 20 }),
+          }}
+        />
+      );
+      const parts = value.split(/(?<!\\)\\\((.+?)\\\)/g);
+      return (
+        <span>
+          {parts.length === 1
+            ? render(value, 0)
+            : parts.map((part, i) => (i % 2 ? render(part, i) : part))}
+        </span>
+      );
     } catch (error) {
       return String(error);
     }
   }, [value]);
   if (typeof formula !== "string") {
-    const math = <span dangerouslySetInnerHTML={formula} />;
-    return editButton ? editButton(math) : math;
+    return editButton ? editButton(formula) : formula;
   }
   const source = <span className={styles.formulaSource}>{value}</span>;
   return (

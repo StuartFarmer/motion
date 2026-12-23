@@ -1,6 +1,9 @@
 import { v4 as uuid, validate as isUuid } from "uuid";
 import { mergeAttributes, Node } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
 import { ReactNodeViewRenderer } from "@tiptap/react";
+import { readDatabaseViewSettings, type DatabaseViewSettings } from "./database-view-settings";
+import { readNamedDatabaseViews, type NamedDatabaseView } from "./named-database-views";
 
 export interface SubpagesOptions {
   HTMLAttributes: Record<string, any>;
@@ -12,7 +15,10 @@ export type SubpagesSortBy = "default" | "title-asc" | "recent";
 export interface SubpagesAttributes {
   layout?: "table" | "board";
   groupBy?: string;
+  viewSettings?: DatabaseViewSettings | null;
+  savedViews?: NamedDatabaseView[] | null;
   databaseId?: string;
+  fullPage?: boolean;
   sortBy?: SubpagesSortBy;
   heading?: string;
   hideHeading?: boolean;
@@ -46,6 +52,12 @@ export const Subpages = Node.create<SubpagesOptions>({
         },
         renderHTML: ({ layout }) => layout ? { "data-layout": layout } : {},
       },
+      fullPage: {
+        default: false,
+        validate: "boolean",
+        parseHTML: (element) => element.getAttribute("data-full-page") === "true",
+        renderHTML: ({ fullPage }) => fullPage ? { "data-full-page": "true" } : {},
+      },
       databaseId: {
         default: null,
         parseHTML: (element) => {
@@ -58,6 +70,40 @@ export const Subpages = Node.create<SubpagesOptions>({
         default: null,
         parseHTML: (element) => element.getAttribute("data-group-by"),
         renderHTML: ({ groupBy }) => groupBy ? { "data-group-by": groupBy } : {},
+      },
+      viewSettings: {
+        default: null,
+        parseHTML: (element) => {
+          const json = element.getAttribute("data-view-settings");
+          if (!json) return null;
+          try {
+            return readDatabaseViewSettings(JSON.parse(json));
+          } catch {
+            return null;
+          }
+        },
+        renderHTML: ({ viewSettings }) => {
+          const views = readDatabaseViewSettings(viewSettings);
+          return Object.keys(views).length
+            ? { "data-view-settings": JSON.stringify(views) }
+            : {};
+        },
+      },
+      savedViews: {
+        default: null,
+        parseHTML: (element) => {
+          const value = element.getAttribute("data-saved-views");
+          if (!value) return null;
+          try {
+            return readNamedDatabaseViews(JSON.parse(value));
+          } catch {
+            return null;
+          }
+        },
+        renderHTML: ({ savedViews }) => {
+          const views = readNamedDatabaseViews(savedViews);
+          return views.length ? { "data-saved-views": JSON.stringify(views) } : {};
+        },
       },
       sortBy: {
         default: "default",
@@ -113,13 +159,17 @@ export const Subpages = Node.create<SubpagesOptions>({
     return {
       insertSubpages:
         (attributes) =>
-        ({ commands }) => {
-          return commands.insertContent({
+        ({ commands, tr }) => {
+          const block = {
             type: this.name,
             attrs: attributes?.layout
               ? { ...attributes, databaseId: attributes.databaseId ?? uuid() }
               : attributes,
-          });
+          };
+          const selection = tr.selection;
+          if (selection instanceof NodeSelection && selection.node.type.name === this.name && selection.node.attrs.layout)
+            return commands.insertContentAt(selection.to, block);
+          return commands.insertContent(block);
         },
     };
   },

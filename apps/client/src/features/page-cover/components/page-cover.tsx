@@ -18,7 +18,6 @@ import { useTranslation } from "react-i18next";
 import clsx from "clsx";
 import classes from "./page-cover.module.css";
 import { IPage } from "@/features/page/types/page.types.ts";
-import { userAtom } from "@/features/user/atoms/current-user-atom.ts";
 import { currentPageEditModeAtom } from "@/features/editor/atoms/editor-atoms.ts";
 import { PageEditMode } from "@/features/user/types/user.types.ts";
 import { usePageCover } from "@/features/page-cover/hooks/use-page-cover.ts";
@@ -43,6 +42,7 @@ type PageCoverProps = {
   page: IPage;
   editable: boolean;
   belowToolbar: boolean;
+  fullPageWidth?: boolean;
 };
 
 export function PageCover(props: PageCoverProps) {
@@ -67,13 +67,12 @@ function PageCoverBand({
   cover,
   editable,
   belowToolbar,
+  fullPageWidth,
 }: PageCoverBandProps) {
   const { t } = useTranslation();
   const hintId = useId();
   const instructionsId = useId();
   const pickerId = useId();
-  const user = useAtomValue(userAtom);
-  const fullPageWidth = user?.settings?.preferences?.fullPageWidth;
   const editMode = useAtomValue(currentPageEditModeAtom);
   const canEdit = editable && editMode === PageEditMode.Edit;
   const { updateCover } = usePageCover(page);

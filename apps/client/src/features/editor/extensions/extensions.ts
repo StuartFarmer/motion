@@ -1,3 +1,4 @@
+import { InlineTableProperties } from "../components/table/inline-property-extension";
 import { markInputRule, type Editor } from "@tiptap/core";
 import { EditableTemplateVariable } from "@/ee/template/components/template-variable-node";
 import { StarterKit } from "@tiptap/starter-kit";
@@ -332,6 +333,7 @@ export const mainExtensions = [
   TableHandleCommandsExtension,
   TableHeaderPin,
   TableReadonlySort,
+  InlineTableProperties,
   MathInline.configure({
     view: MathInlineView,
   }),

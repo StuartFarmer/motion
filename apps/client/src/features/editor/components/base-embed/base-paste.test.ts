@@ -1,4 +1,8 @@
-import { BaseEmbed, Mention } from "@docmost/editor-ext";
+import { BaseEmbed, Embed, Mention } from "@docmost/editor-ext";
+import {
+  parseTableEmbedLink,
+  tableEmbedLink,
+} from "@/features/page/table-view-links";
 import { Editor, type JSONContent } from "@tiptap/core";
 import { StarterKit } from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -28,7 +32,7 @@ let editor: Editor;
 
 function createEditor(content: JSONContent[], cursor: number) {
   editor = new Editor({
-    extensions: [StarterKit, Mention, BaseEmbed, BasePasteMenuExtension],
+    extensions: [StarterKit, Mention, Embed, BaseEmbed, BasePasteMenuExtension],
     content: { type: "doc", content },
   });
   editor.commands.setTextSelection(cursor);
@@ -55,6 +59,11 @@ async function pasteLink({
     title: "Roadmap",
     isBase,
   });
+  pasteText(url);
+  await vi.waitFor(() => expect(mentionPos()).not.toBeNull());
+}
+
+function pasteText(url: string) {
   const event = {
     clipboardData: {
       getData: (type: string) => (type === "text/plain" ? url : ""),
@@ -62,11 +71,41 @@ async function pasteLink({
     },
     preventDefault: vi.fn(),
   };
-  handlePaste(editor, event as unknown as ClipboardEvent, { pageId: "page-id" });
-  await vi.waitFor(() => expect(mentionPos()).not.toBeNull());
+  return handlePaste(editor, event as unknown as ClipboardEvent, {
+    pageId: "page-id",
+  });
 }
 
 afterEach(() => editor?.destroy());
+
+it("pastes an explicitly copied same-site table view as an embed", () => {
+  createEditor([{ type: "paragraph" }], 1);
+  const url = tableEmbedLink(LINK, PAGE_ID, "board");
+  expect(pasteText(url)).toBe(true);
+  expect(editor.getJSON().content[0]).toMatchObject({
+    type: "embed",
+    attrs: { provider: "table-view", src: parseTableEmbedLink(url).path },
+  });
+});
+
+it("keeps a view URL from a different host as an external link", () => {
+  createEditor([{ type: "paragraph" }], 1);
+  const url = tableEmbedLink(LINK, PAGE_ID, "board").replace(
+    window.location.origin,
+    "https://example.net",
+  );
+  expect(pasteText(url)).toBe(true);
+  expect(editor.getJSON().content[0]).toMatchObject({
+    type: "paragraph",
+    content: [
+      {
+        type: "text",
+        text: url,
+        marks: [{ type: "link", attrs: { href: url } }],
+      },
+    ],
+  });
+});
 
 describe("pasting a link to a base", () => {
   it("offers to embed it", async () => {

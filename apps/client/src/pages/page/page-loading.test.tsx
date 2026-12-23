@@ -201,6 +201,19 @@ it("retains a pinned toolbar during an unknown destination and hides it for read
   expect(result.current.showToolbar).toBe(false);
   rerender({ ...writable, isBase: true });
   expect(result.current.showToolbar).toBe(false);
+  const inlineTable = { type: "subpages", attrs: { layout: "table" } };
+  rerender({ ...writable, content: { type: "doc", content: [inlineTable] } });
+  expect(result.current.isTablePage).toBe(false);
+  expect(result.current.showToolbar).toBe(true);
+  rerender({
+    ...writable,
+    content: {
+      type: "doc",
+      content: [{ ...inlineTable, attrs: { layout: "table", fullPage: true } }],
+    },
+  });
+  expect(result.current.fullWidth).toBe(true);
+  expect(result.current.showToolbar).toBe(false);
   rerender(writable);
   act(() => {
     store.set(currentPageEditModeAtom, PageEditMode.Read);

@@ -15,6 +15,8 @@ import {
 } from "@docmost/editor-ext";
 import { linkPasteMenuKey } from "@/features/editor/extensions/link-paste-menu";
 import { isLinkPreviewDisabled } from "@/lib/config";
+import { parseTableEmbedLink } from "@/features/page/table-view-links";
+import { getBlockPlacement } from "@/features/editor/utils/block-placement";
 import { pastedNodes } from "@/features/editor/utils/pasted-nodes";
 import {
   getEditorUploadTarget,
@@ -72,6 +74,42 @@ export const handlePaste = (
   creatorId?: string,
 ) => {
   const clipboardData = event.clipboardData.getData("text/plain");
+
+  const tableView = parseTableEmbedLink(clipboardData.trim());
+  if (
+    tableView &&
+    editor.isEditable &&
+    editor.state.selection.empty &&
+    editor.schema.nodes.embed &&
+    !event.clipboardData.files?.length &&
+    !event.clipboardData.getData("text/html").includes(NODE_HTML_MARKER) &&
+    !editor.isActive("code")
+  ) {
+    const { doc, selection, tr } = editor.state;
+    const block = editor.schema.nodes.embed.create({
+      provider: "table-view",
+      src: tableView.path,
+    });
+    const placement = getBlockPlacement(
+      doc,
+      selection.from,
+      selection.to,
+      block,
+    );
+    if (placement) {
+      event.preventDefault();
+      editor.view.dispatch(
+        tr
+          .replaceWith(
+            placement.range.from,
+            placement.range.to,
+            placement.content,
+          )
+          .scrollIntoView(),
+      );
+      return true;
+    }
+  }
 
   const integrationMatch = matchInstalledIntegrationLink(clipboardData.trim());
   if (
